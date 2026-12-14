@@ -1375,7 +1375,13 @@ function formPengajuan(r) {
   </details>
   <div class="fg">
     ${field('Kegiatan', `<select class="in" name="kegiatan">${opt(kegs.map(k => ({ v: k.kode, l: k.kode + ' — ' + k.nama })), r.kegiatan || (kegs[0] || {}).kode)}</select>`, 'full', 'Program yang menanggung biaya ini.')}
-    ${field('Akun belanja (sesuai RAB)', `<select class="in" name="akun"></select>`, 'full', '<span id="paguInfo"></span>Jenis pengeluaran; angka "sisa" adalah anggaran yang masih tersedia.')}
+    <div class="full" id="akunSatu">${field('Akun belanja (sesuai RAB)', `<select class="in" name="akun"></select>`, 'full', '<span id="paguInfo"></span>Jenis pengeluaran; angka "sisa" adalah anggaran yang masih tersedia.')}</div>
+    <label class="full small" id="multiWrap" style="display:flex;gap:8px;align-items:flex-start;cursor:pointer"><input type="checkbox" id="multiAkun" ${r.multi_akun ? 'checked' : ''} style="margin-top:2px"><span><b>Bebankan ke lebih dari satu akun belanja</b> — mis. uang saku (5102) dan taksi bandara (5106) dalam satu pengajuan. Jumlah pengajuan = total rincian.</span></label>
+    <div class="full hidden" id="multiBox">
+      <div id="mbRows"></div>
+      <button class="btn" type="button" id="mbAdd">+ Tambah akun</button>
+      <div class="small" id="mbTot" style="margin-top:8px"></div>
+    </div>
     ${field('Uraian kebutuhan', `<textarea class="in" name="uraian" placeholder="contoh: Pembelian tiket pesawat Jakarta–Kuala Lumpur PP untuk 25 atlet">${esc(r.uraian || '')}</textarea>`, 'full', 'Tulis apa yang dibeli, untuk siapa, berapa orang/unit, dan kapan dipakai.')}
     ${field('Jenis pembayaran', `<select class="in" name="jenis">${opt([{ v: 'LS', l: 'Langsung ke penerima (LS)' }, { v: 'UANG MUKA', l: 'Uang muka (wajib dipertanggungjawabkan)' }], r.jenis || 'LS')}</select>`, '', '<span id="jenisHint"></span>')}
     <div class="full hidden notice warn" id="umHint">Uang muka wajib dipertanggungjawabkan paling lambat <b>${esc(S.boot.pengaturan.HARI_BATAS_PJ || 14)} hari</b> setelah dibayar. Selama ada uang muka Anda yang lewat batas, uang muka baru tidak dapat diajukan.</div>
@@ -1388,13 +1394,44 @@ function formPengajuan(r) {
   </div>`, [{ label: 'Batal' }, {
     label: r.id ? 'Ajukan ulang' : 'Kirim pengajuan', cls: 'pri', fn: async b => {
       const d = formData(b); if (r.id) d.id = r.id;
+      if (multiOn()) {
+        d.alokasi = $$('.mbr', b).map(x => ({ akun: $('[data-a]', x).value, jumlah: +$('[data-j]', x).value || 0 })).filter(x => x.akun && x.jumlah > 0);
+        if (d.alokasi.length < 2) throw new Error('Isi minimal dua akun belanja, atau hapus centang "lebih dari satu akun".');
+        if (new Set(d.alokasi.map(x => x.akun)).size !== d.alokasi.length) throw new Error('Akun yang sama tercantum dua kali.');
+        d.akun = d.alokasi[0].akun; d.jumlah = d.alokasi.reduce((a, x) => a + x.jumlah, 0);
+      }
       await call('simpanPengajuan', d); toast('Pengajuan terkirim ke Bendahara untuk diverifikasi.'); render();
     }
   }]);
   const kSel = $('[name=kegiatan]', b), aSel = $('[name=akun]', b);
+  let rekap = [];
+  const multiOn = () => $('#multiAkun', b).checked && $('[name=jenis]', b).value !== 'UANG MUKA';
+  const opsiAkun = v => rekap.length ? opt(rekap.map(x => ({ v: x.akun, l: `${x.akun} ${x.nama} — sisa ${rp(x.sisa)}` })), v) : '<option value="">(RAB kegiatan ini belum diisi)</option>';
+  const barisMb = x => `<div class="mbr" style="display:grid;grid-template-columns:1fr 190px 32px;gap:8px;margin-bottom:6px"><select class="in" data-a data-v="${esc(x.akun || '')}" onchange="this.dataset.v=this.value">${opsiAkun(x.akun)}</select><input class="in" type="number" min="0" step="any" data-j value="${x.jumlah || ''}" placeholder="Jumlah (Rp)"><button class="btn" type="button" data-del title="Hapus">×</button></div>`;
+  const updMb = () => {
+    const t = $$('[data-j]', b).reduce((a, x) => a + (+x.value || 0), 0);
+    if (multiOn()) { jm.value = t || ''; jm.oninput(); }
+    $('#mbTot', b).innerHTML = `Total rincian <b>${rp(t)}</b>` + (t ? ' · ' + esc(terbilang(t)) : '');
+  };
+  const wireMb = () => { $$('[data-j]', b).forEach(x => x.oninput = updMb); $$('[data-del]', b).forEach(x => x.onclick = () => { if ($$('.mbr', b).length > 2) { x.closest('.mbr').remove(); updMb(); } }); };
+  const togMulti = () => {
+    const on = multiOn();
+    $('#multiWrap', b).classList.toggle('hidden', $('[name=jenis]', b).value === 'UANG MUKA');
+    $('#multiBox', b).classList.toggle('hidden', !on); $('#akunSatu', b).classList.toggle('hidden', on);
+    jm.readOnly = on; jm.title = on ? 'Dihitung dari rincian akun' : '';
+    if (on && !$$('.mbr', b).length) {
+      const awal = r.multi_akun ? r.alokasi : [{ akun: aSel.value, jumlah: +jm.value || '' }, { akun: '', jumlah: '' }];
+      $('#mbRows', b).innerHTML = awal.map(barisMb).join(''); wireMb();
+    }
+    updMb();
+  };
+  $('#mbAdd', b).onclick = () => { $('#mbRows', b).insertAdjacentHTML('beforeend', barisMb({})); wireMb(); };
+  $('#multiAkun', b).onchange = togMulti;
   const loadAkun = async () => {
     const rab = await call('getRAB', { kegiatan: kSel.value });
-    aSel.innerHTML = rab.rekap.length ? opt(rab.rekap.map(x => ({ v: x.akun, l: `${x.akun} ${x.nama} — sisa ${rp(x.sisa)}` })), r.akun) : '<option value="">(RAB kegiatan ini belum diisi)</option>';
+    rekap = rab.rekap;
+    aSel.innerHTML = opsiAkun(r.akun);
+    $$('.mbr [data-a]', b).forEach(x => { x.innerHTML = opsiAkun(x.dataset.v || x.value); });
     $('#paguInfo').innerHTML = rab.kegiatan.status_rab !== 'DISETUJUI' ? '<span style="color:var(--warn)">RAB belum disetujui; pengajuan baru bisa diverifikasi setelah RAB disetujui.</span>' : '';
   };
   kSel.onchange = () => { loadAkun(); $('.up', b).dataset.folder = kSel.value; };
@@ -1405,8 +1442,9 @@ function formPengajuan(r) {
     $('#jenisHint').textContent = um ? 'Uang diberikan kepada Anda untuk dibelanjakan, lalu dipertanggungjawabkan.' : 'Bendahara membayar langsung ke vendor/penerima; Anda tidak memegang uangnya.';
     $('#lblPenerima').textContent = um ? 'Penerima uang muka' : 'Nama penerima / vendor';
     $('#penerimaHint').textContent = um ? 'Biasanya Anda sendiri, atau panitia yang memegang uang.' : 'Nama vendor, hotel, narasumber, atau pihak yang menerima pembayaran.';
-  }; js.onchange();
-  jm.oninput(); loadAkun().catch(fail);
+    togMulti();
+  };
+  jm.oninput(); loadAkun().then(() => js.onchange()).catch(fail); js.onchange();
 }
 
 async function detailPengajuan(id) {
