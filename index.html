@@ -979,7 +979,7 @@ function terbilang(n) {
 }
 
 /* ---------- chip status ---------- */
-const STATUS_CLS = { 'DIAJUKAN': 'info', 'DIKEMBALIKAN': 'warn', 'TERVERIFIKASI': 'gold', 'DISETUJUI': 'gold', 'MENUNGGU PJ': 'warn', 'PJ DIAJUKAN': 'info', 'KURANG DIAJUKAN': 'gold', 'KURANG DISETUJUI': 'gold', 'SELESAI': 'ok', 'DITOLAK': 'bad', 'DIBATALKAN': '', 'BELUM SETOR': 'warn', 'SUDAH SETOR': 'ok', 'DRAFT': '', 'DISETUJUI_RAB': 'ok', 'BERJALAN': 'info', 'PERENCANAAN': '', 'LPJ': 'gold', 'BATAL': 'bad', 'VALID': 'ok', 'TERBUKA': 'warn', 'DITANGGAPI': 'info', 'TINGGI': 'bad', 'SEDANG': 'warn', 'RENDAH': '', 'MENUNGGU': 'warn', 'NONAKTIF': '', 'LEWAT BATAS': 'bad' };
+const STATUS_CLS = { 'DIAJUKAN': 'info', 'DIKEMBALIKAN': 'warn', 'TERVERIFIKASI': 'gold', 'DISETUJUI': 'gold', 'DIBAYAR SEBAGIAN': 'warn', 'MENUNGGU PJ': 'warn', 'PJ DIAJUKAN': 'info', 'KURANG DIAJUKAN': 'gold', 'KURANG DISETUJUI': 'gold', 'SELESAI': 'ok', 'DITOLAK': 'bad', 'DIBATALKAN': '', 'BELUM SETOR': 'warn', 'SUDAH SETOR': 'ok', 'DRAFT': '', 'DISETUJUI_RAB': 'ok', 'BERJALAN': 'info', 'PERENCANAAN': '', 'LPJ': 'gold', 'BATAL': 'bad', 'VALID': 'ok', 'TERBUKA': 'warn', 'DITANGGAPI': 'info', 'TINGGI': 'bad', 'SEDANG': 'warn', 'RENDAH': '', 'MENUNGGU': 'warn', 'NONAKTIF': '', 'LEWAT BATAS': 'bad' };
 const chip = s => `<span class="chip ${STATUS_CLS[s] || ''}">${esc(s || '—')}</span>`;
 
 /* ---------- ikon ---------- */
@@ -1314,7 +1314,7 @@ async function vBeranda(v) {
 /* =====================================================================
  *  PENGAJUAN DANA
  * =================================================================== */
-const STATUS_LIST = ['DIAJUKAN', 'DIKEMBALIKAN', 'TERVERIFIKASI', 'DISETUJUI', 'MENUNGGU PJ', 'PJ DIAJUKAN', 'SELESAI', 'DITOLAK', 'DIBATALKAN'];
+const STATUS_LIST = ['DIAJUKAN', 'DIKEMBALIKAN', 'TERVERIFIKASI', 'DISETUJUI', 'DIBAYAR SEBAGIAN', 'MENUNGGU PJ', 'PJ DIAJUKAN', 'SELESAI', 'DITOLAK', 'DIBATALKAN'];
 /** Nilai yang benar-benar keluar: LS = nilai bayar; uang muka = realisasi PJ bila sudah dipertanggungjawabkan, selain itu uang muka yang dicairkan. */
 function dibayarSPP(r) {
   if (!r.bayar_tgl) return null;
@@ -1324,6 +1324,7 @@ function dibayarSPP(r) {
 function kolomDibayar(r) {
   const d = dibayarSPP(r);
   if (d === null) return '<span class="muted">—</span>';
+  if (r.status === 'DIBAYAR SEBAGIAN') return rp(d) + `<div class="small" style="color:var(--warn)">bertahap · sisa ${rp(Number(r.jumlah || 0) - d)}</div>`;
   const sel = d - Number(r.jumlah || 0);
   const ket = r.jenis === 'UANG MUKA' && r.status !== 'SELESAI' ? '<div class="small muted">uang muka, belum PJ</div>' : '';
   return rp(d) + (sel ? `<div class="small muted">${sel < 0 ? 'hemat' : 'lebih'} ${rp(Math.abs(sel))}</div>` : '') + ket;
@@ -1423,6 +1424,10 @@ async function detailPengajuan(id) {
   if (r.status === 'DIAJUKAN' && has('BENDAHARA') && r.pengusul !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('VERIFIKASI', 'Verifikasi', 'pri'); }
   if (r.status === 'TERVERIFIKASI' && (has('SEKJEN') || has('KETUA')) && r.pengusul !== me && r.verif_oleh !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('SETUJUI', 'Setujui', 'ok'); }
   if (r.status === 'DISETUJUI' && has('BENDAHARA')) { aksi('KEMBALIKAN', 'Kembalikan', '', true); acts.push({ label: 'Catat pembayaran', cls: 'pri', fn: () => { setTimeout(() => formBayar(r)); } }); }
+  if (r.status === 'DIBAYAR SEBAGIAN' && has('BENDAHARA')) {
+    acts.push({ label: 'Tutup pembayaran (sisa tidak dibayar)', fn: () => { setTimeout(() => formTutupBertahap(r)); } });
+    acts.push({ label: 'Bayar tahap berikutnya', cls: 'pri', fn: () => { setTimeout(() => formBayar(r)); } });
+  }
   if (r.status === 'MENUNGGU PJ' && (r.pengusul === me || has('BENDAHARA'))) acts.push({ label: 'Sampaikan pertanggungjawaban', cls: 'pri', fn: () => { setTimeout(() => formPJ(r)); } });
   if (r.status === 'PJ DIAJUKAN' && has('BENDAHARA')) acts.push({ label: 'Verifikasi pertanggungjawaban', cls: 'pri', fn: () => { setTimeout(() => formVerifPJ(r)); } });
   if (r.status === 'KURANG DIAJUKAN' && (has('SEKJEN') || has('KETUA')) && r.pengusul !== me) {
@@ -1436,7 +1441,7 @@ async function detailPengajuan(id) {
   }
   const needNote = acts.some(a => /Tolak|Kembalikan/.test(a.label) && !/kurang bayar/.test(a.label)) || acts.some(a => /kurang bayar/.test(a.label) && /Tolak/.test(a.label)) || acts.some(a => /Verifikasi|Setujui/.test(a.label) && !/pertanggung/.test(a.label));
   const paguWarn = r.pagu && ['DIAJUKAN', 'TERVERIFIKASI'].includes(r.status) && r.jumlah > r.pagu.sisa + (r.status === 'TERVERIFIKASI' ? r.jumlah : 0);
-  modal(`${r.nomor} · ${r.jenis === 'UANG MUKA' ? 'Uang muka' : 'Pembayaran LS'}`, `
+  const md = modal(`${r.nomor} · ${r.jenis === 'UANG MUKA' ? 'Uang muka' : 'Pembayaran LS'}`, `
   <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap">${chip(r.status)}<b style="font-size:20px">${rp(r.jumlah)}</b><span class="muted small">${esc(terbilang(r.jumlah))}</span></div>
   <dl class="kv">
     <dt>Kegiatan</dt><dd>${esc(r.kegiatan)} — ${esc(kegNama(r.kegiatan))}</dd>
@@ -1447,13 +1452,14 @@ async function detailPengajuan(id) {
     <dt>Pengusul</dt><dd>${esc(userNama(r.pengusul))} · ${esc(r.bidang || '')} · ${tgl(r.tanggal)}</dd>
     <dt>Lampiran</dt><dd>${r.lampiran ? `<a href="${esc(r.lampiran)}" target="_blank">Buka lampiran</a>` : '<span class="muted">—</span>'}</dd>
     <dt>Pagu akun (RAB)</dt><dd>${rp(r.pagu.pagu)} · realisasi ${rp(r.pagu.realisasi)} · komitmen lain ${rp(r.pagu.komitmen)} · <b>sisa ${rp(r.pagu.sisa)}</b></dd>
-    ${r.bayar_tgl ? `<dt>Pembayaran</dt><dd>${tgl(r.bayar_tgl)} dari ${esc(rekNama(r.bayar_rekening))}: bruto ${rp(r.bayar_bruto)}, pajak ${rp(r.bayar_pajak)}, <b>netto ${rp(r.bayar_netto)}</b> ${r.bayar_bukti ? `· <a href="${esc(r.bayar_bukti)}" target="_blank">bukti</a>` : ''}</dd>` : ''}
+    ${tahapBayar(r).length > 1 || r.status === 'DIBAYAR SEBAGIAN' ? `<dt>Pembayaran bertahap</dt><dd>Dibayar <b>${rp(r.bayar_bruto)}</b> dari ${rp(r.jumlah)}${Number(r.jumlah) - Number(r.bayar_bruto) > 0 ? ` · ${r.status === 'DIBAYAR SEBAGIAN' ? 'sisa' : 'tidak dibayarkan'} <b>${rp(Number(r.jumlah) - Number(r.bayar_bruto))}</b>` : ' · lunas'}${Number(r.bayar_pajak) ? ' · pajak ' + rp(r.bayar_pajak) + ' · netto ' + rp(r.bayar_netto) : ''}</dd>` : r.bayar_tgl ? `<dt>Pembayaran</dt><dd>${tgl(r.bayar_tgl)} dari ${esc(rekNama(r.bayar_rekening))}: bruto ${rp(r.bayar_bruto)}, pajak ${rp(r.bayar_pajak)}, <b>netto ${rp(r.bayar_netto)}</b> ${r.bayar_bukti ? `· <a href="${esc(r.bayar_bukti)}" target="_blank">bukti</a>` : ''}</dd>` : ''}
     ${r.jenis === 'UANG MUKA' && r.bayar_tgl ? `<dt>Batas pertanggungjawaban</dt><dd>${tgl(batasPJ(r))} ${r.status === 'MENUNGGU PJ' && today() > batasPJ(r) ? chip('LEWAT BATAS') : ''}</dd>` : ''}
     ${r.pj_status ? `<dt>Pertanggungjawaban</dt><dd>${chip(r.pj_status)} realisasi ${rp(r.pj_realisasi)} · sisa ${rp(r.pj_sisa)} ${r.pj_lampiran ? `· <a href="${esc(r.pj_lampiran)}" target="_blank">bukti PJ</a>` : ''}${r.pj_catatan ? `<div class="small muted">${esc(r.pj_catatan)}</div>` : ''}</dd>` : ''}
     ${Number(r.pj_kurang) > 0 ? `<dt>Kurang bayar LPJ</dt><dd><b>${rp(r.pj_kurang)}</b> ${r.kurang_setuju_oleh ? '· disetujui ' + esc(userNama(r.kurang_setuju_oleh)) : ''}</dd>` : ''}
     ${r.pajak.length ? `<dt>Potongan pajak</dt><dd>${r.pajak.map(p => `${esc(p.jenis)} ${rp(p.jumlah)} ${chip(p.status)}`).join('<br>')}</dd>` : ''}
   </dl>
   ${paguWarn ? '<div class="notice warn" style="margin-top:12px">Nilai pengajuan melebihi sisa pagu RAB akun ini.</div>' : ''}
+  ${tabelTahap(r)}
   ${ringkasPjd(r)}
   ${rincianPJ(r) ? '<h4 style="margin:18px 0 8px">Rincian LPJ uang muka</h4>' + tabelRincianPJ(rincianPJ(r)) : ''}
   <h4 style="margin:18px 0 8px">Riwayat</h4>
@@ -1463,24 +1469,53 @@ async function detailPengajuan(id) {
     ...(perjadinR(r) ? [{ label: 'Kuitansi perjadin', fn: () => { printDoc(docKuitansiPjd(r), { jenis: 'PENGAJUAN', id: r.id }); return false; } }, { label: 'Daftar nominatif', fn: () => { printDoc(docNominatif(r), { jenis: 'PENGAJUAN', id: r.id }); return false; } }] : []),
     ...(r.nominatif ? [{ label: 'Lihat nominatif', cls: 'pri', fn: () => { setTimeout(() => detailNominatif(r.nominatif)); } }] : []),
     ...(bolehPjd(r) && !r.nominatif ? [{ label: perjadinR(r) ? 'Ubah rincian perjadin' : 'Rincian perjadin', fn: () => { setTimeout(() => formPerjadin(r)); } }] : []),
-    ...(has('BENDAHARA') && r.bayar_tgl && r.bayar_bukti !== undefined && !['DISETUJUI', 'DIBATALKAN', 'DITOLAK'].includes(r.status) ? [{ label: 'Ganti bukti bayar', fn: () => { setTimeout(() => formGantiBukti({ pengajuan: r.id }, 'pembayaran ' + r.nomor, () => detailPengajuan(r.id))); } }] : []),
+    ...(has('BENDAHARA') && tahapBayar(r).length <= 1 && r.bayar_tgl && r.bayar_bukti !== undefined && !['DISETUJUI', 'DIBATALKAN', 'DITOLAK'].includes(r.status) ? [{ label: 'Ganti bukti bayar', fn: () => { setTimeout(() => formGantiBukti({ pengajuan: r.id }, 'pembayaran ' + r.nomor, () => detailPengajuan(r.id))); } }] : []),
     ...(r.pj_status ? [{ label: 'Cetak LPJ', fn: () => { printDoc(docLPJUM(r), { jenis: 'PENGAJUAN', id: r.id }); return false; } }] : []),
-    ...(r.transaksi.some(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')) ? [{ label: 'Cetak BKK', fn: () => { const tb = r.transaksi.find(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')); printDoc(docBKK(tb, r), { jenis: 'TRANSAKSI', id: tb.id }); return false; } }] : []),
+    ...(tahapBayar(r).length === 1 ? [{ label: 'Cetak BKK', fn: () => { const tb = r.transaksi.find(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')); printDoc(docBKK(tb, r), { jenis: 'TRANSAKSI', id: tb.id }); return false; } }] : []),
     ...acts, { label: 'Tutup' }], true);
+  $$('[data-bkk]', md).forEach(a => a.onclick = e => { e.preventDefault(); const t = r.transaksi.find(x => x.id === a.dataset.bkk); printDoc(docBKK(t, r), { jenis: 'TRANSAKSI', id: t.id }); });
+  $$('[data-gbukti]', md).forEach(a => a.onclick = e => { e.preventDefault(); const t = r.transaksi.find(x => x.id === a.dataset.gbukti); formGantiBukti({ id: t.id }, 'pembayaran ' + t.no_bukti, () => detailPengajuan(r.id)); });
+}
+
+/* v1.18 pembayaran bertahap: satu SPP dibayar beberapa kali, tiap tahap satu BKK */
+const tahapBayar = r => (r.transaksi || []).filter(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')).sort((a, b) => (a.tanggal + a.no_bukti).localeCompare(b.tanggal + b.no_bukti));
+function tabelTahap(r) {
+  const th = tahapBayar(r);
+  if (th.length < 2 && r.status !== 'DIBAYAR SEBAGIAN') return '';
+  const ket = t => { const m = String(t.uraian || '').match(/ — (.*) \([^()]*\)$/); return m ? m[1] : t.uraian; };
+  let kum = 0;
+  return `<h4 style="margin:18px 0 8px">Tahap pembayaran</h4><div class="tw"><table class="t"><thead><tr><th>Tahap</th><th>BKK / tanggal</th><th>Penerima / keterangan</th><th class="num">Bruto</th><th class="num">Kumulatif</th><th></th></tr></thead><tbody>
+  ${th.map((t, i) => { kum += Number(t.kredit) - Number(t.debit); const nt = (String(t.uraian || '').match(/^\[Tahap (\d+)\]/) || [])[1] || (i + 1); return `<tr><td>${nt}</td><td>${esc(t.no_bukti)}<div class="small muted">${tgl(t.tanggal)}</div></td><td class="small">${esc(ket(t))}</td><td class="num">${rp(t.kredit)}</td><td class="num">${rp(kum)}</td>
+    <td class="small" style="white-space:nowrap">${t.bukti ? `<a href="${esc(t.bukti)}" target="_blank">bukti</a> · ` : ''}<a href="#" data-bkk="${esc(t.id)}">BKK</a>${has('BENDAHARA') ? ` · <a href="#" data-gbukti="${esc(t.id)}">ganti bukti</a>` : ''}</td></tr>`; }).join('')}
+  </tbody></table></div><div class="small muted" style="margin-top:4px">Pembatalan satu tahap dilakukan dari menu Transaksi (BKK tahap tersebut); tahap lain tidak terpengaruh.</div>`;
+}
+function formTutupBertahap(r) {
+  const sisa = Number(r.jumlah) - Number(r.bayar_bruto);
+  modal('Tutup pembayaran ' + r.nomor, `<div class="notice warn" style="margin-bottom:12px">Sudah dibayar <b>${rp(r.bayar_bruto)}</b> dari ${rp(r.jumlah)}. Sisa <b>${rp(sisa)}</b> tidak akan dibayarkan dan kembali menjadi sisa pagu RAB. SPP berstatus SELESAI.</div>
+    <div class="fg">${field('Alasan penutupan (wajib)', '<input class="in" name="alasan" placeholder="mis. 2 penerima batal berangkat">', 'full')}</div>`,
+    [{ label: 'Batal' }, { label: 'Tutup pembayaran', cls: 'pri', fn: async b => { const d = formData(b); if (!String(d.alasan || '').trim()) throw new Error('Isi alasan penutupan.'); await call('tutupBertahap', { id: r.id, alasan: d.alasan }); toast('Pembayaran ' + r.nomor + ' ditutup.'); render(); } }]);
 }
 
 function formBayar(r) {
   const reks = S.boot.rekening.filter(x => x.aktif !== 'TIDAK');
   const keg = S.boot.kegiatan.find(k => k.kode === r.kegiatan) || {};
-  const b = modal('Catat pembayaran ' + r.nomor, `
-  <div class="notice" style="margin-bottom:14px">Disetujui ${rp(r.jumlah)} untuk ${esc(r.penerima || '—')}. ${r.jenis === 'UANG MUKA' ? 'Uang muka: potongan pajak dicatat saat pertanggungjawaban.' : 'Catat potongan pajak yang dipungut Bendahara (bila ada).'}</div>
+  const sebagian = r.status === 'DIBAYAR SEBAGIAN';
+  const sudah = sebagian ? Number(r.bayar_bruto) || 0 : 0, sisa = Number(r.jumlah) - sudah;
+  const bolehTahap = r.jenis !== 'UANG MUKA' && !r.nominatif;
+  const b = modal((sebagian ? 'Bayar tahap berikutnya — ' : 'Catat pembayaran ') + r.nomor, `
+  <div class="notice" style="margin-bottom:14px">${sebagian ? `Pembayaran bertahap: sudah dibayar <b>${rp(sudah)}</b> dari ${rp(r.jumlah)} untuk ${esc(r.penerima || '—')}; sisa <b>${rp(sisa)}</b>.` : `Disetujui ${rp(r.jumlah)} untuk ${esc(r.penerima || '—')}.`} ${r.jenis === 'UANG MUKA' ? 'Uang muka: potongan pajak dicatat saat pertanggungjawaban.' : 'Catat potongan pajak yang dipungut Bendahara (bila ada).'}</div>
   <div class="fg">
+    ${bolehTahap && !sebagian ? field('Cara pembayaran', `<select class="in" name="mode"><option value="SEKALIGUS">Sekaligus (satu kali bayar)</option><option value="BERTAHAP">Bertahap — tahap ini baru sebagian</option></select>`, 'full') : ''}
     ${field('Tanggal bayar', `<input class="in" type="date" name="tanggal" value="${today()}">`)}
     ${field('Dibayar dari', `<select class="in" name="rekening">${opt(reks.map(x => ({ v: x.kode, l: x.nama })), keg.rekening)}</select>`)}
     ${penampungField()}
-    ${field('Nilai bruto dibayar (sebelum potongan pajak)', `<input class="in" type="number" name="bruto" value="${r.jumlah}" max="${r.jumlah}" min="1" step="any" style="font-weight:700">`)}
+    ${field('Nilai bruto dibayar (sebelum potongan pajak)', `<input class="in" type="number" name="bruto" value="${sisa}" max="${sisa}" min="1" step="any" style="font-weight:700">`)}
     ${field('Netto ditransfer = nominal di bukti transfer', '<div class="in" id="netto" style="background:#f7f9fc;font-weight:700"></div>')}
     <div class="full small" id="selisihBayar"></div>
+    <div class="full" id="tahapBox" style="${sebagian ? '' : 'display:none'}">
+      ${field('Penerima / keterangan tahap ini — <b>wajib</b>', '<textarea class="in" name="ket_tahap" rows="3" placeholder="mis. 20 orang: IKHWAN SETIAWAN, RIZKY CANDRA, ... (MCM 11/12/2026)"></textarea>')}
+      <label style="display:flex;gap:8px;align-items:flex-start;cursor:pointer;margin-top:6px" class="small"><input type="checkbox" name="terakhir" style="margin-top:2px"><span>Ini <b>tahap terakhir</b> — tutup SPP walaupun total di bawah nilai disetujui (sisa tidak dibayarkan).</span></label>
+    </div>
     <div class="full small muted">Bila ada potongan PPh (mis. PPh 23 katering 2%), isi nilai <b>bruto</b> sesuai tagihan, lalu tambahkan baris pajak di bawah. Yang ditransfer ke penerima adalah nilai <b>netto</b>; potongan pajak disetor Bendahara ke kas negara lewat menu Pajak.</div>
     ${r.jenis !== 'UANG MUKA' ? `<div class="full"><label class="f">Potongan pajak</label>${pajakEditor()}</div>` : ''}
     ${field('Bukti pembayaran — <b>wajib</b> (bukti transfer / kuitansi bertanda tangan penerima)', uploadBox('bukti', '', r.kegiatan), 'full')}
@@ -1489,21 +1524,26 @@ function formBayar(r) {
   </div>`, [{ label: 'Batal' }, {
     label: 'Simpan pembayaran', cls: 'pri', fn: async b => {
       const d = formData(b); d.id = r.id; d.pajak = pajakRows(b);
+      d.bertahap = sebagian || d.mode === 'BERTAHAP'; delete d.mode;
       if (!(Number(d.bruto) > 0)) throw new Error('Isi nilai bruto yang dibayarkan.');
-      if (Number(d.bruto) > r.jumlah) throw new Error('Nilai dibayarkan melebihi nilai yang disetujui (' + rp(r.jumlah) + ').');
+      if (Number(d.bruto) > sisa) throw new Error('Nilai dibayarkan melebihi ' + (sebagian ? 'sisa SPP' : 'nilai yang disetujui') + ' (' + rp(sisa) + ').');
+      if (d.bertahap && !String(d.ket_tahap || '').trim()) throw new Error('Isi penerima/keterangan pada tahap ini.');
       if (!d.cek_nilai) throw new Error('Cocokkan netto ditransfer dengan bukti transfer, lalu centang pernyataan di bagian bawah formulir.');
       const no = await call('bayarPengajuan', d); toast('Pembayaran dicatat: ' + no); render();
     }
   }]);
+  const isTahap = () => sebagian || ($('[name=mode]', b) && $('[name=mode]', b).value === 'BERTAHAP');
   const upd = () => {
     const br = +$('[name=bruto]', b).value || 0; $('#netto').textContent = rp(br - pajakRows(b).reduce((a, x) => a + x.jumlah, 0));
-    const sl = r.jumlah - br, el = $('#selisihBayar', b);
-    el.innerHTML = br > r.jumlah ? '<span style="color:#b42318">Melebihi nilai yang disetujui.</span>'
-      : sl > 0 ? `Dibayar lebih kecil dari usulan; selisih <b>${rp(sl)}</b> tidak direalisasikan dan kembali menjadi sisa pagu.` : '<span class="muted">Sama dengan nilai disetujui. Ubah bila nominal di bukti transfer berbeda.</span>';
+    const sl = sisa - br, el = $('#selisihBayar', b);
+    $('#tahapBox', b).style.display = isTahap() ? '' : 'none';
+    el.innerHTML = br > sisa ? '<span style="color:#b42318">Melebihi ' + (sebagian ? 'sisa SPP' : 'nilai yang disetujui') + '.</span>'
+      : isTahap() ? `Tahap ini: kumulatif setelah tahap ini <b>${rp(sudah + br)}</b> dari ${rp(r.jumlah)}${sl > 0 ? `; sisa <b>${rp(sl)}</b> dibayar pada tahap berikutnya (SPP berstatus DIBAYAR SEBAGIAN).` : ' — <b>lunas</b>, SPP selesai.'}`
+      : sl > 0 ? `Dibayar lebih kecil dari usulan; selisih <b>${rp(sl)}</b> tidak direalisasikan dan kembali menjadi sisa pagu. <b>Bila sisanya masih akan dibayar, pilih cara pembayaran "Bertahap".</b>` : '<span class="muted">Sama dengan nilai disetujui. Ubah bila nominal di bukti transfer berbeda.</span>';
   };
   if ($('.pjk', b)) wirePajak(b, upd, () => $('[name=bruto]', b).value);
   wirePenampung(b, () => r.kegiatan, $('[name=rekening]', b));
-  $('[name=bruto]', b).oninput = upd; upd();
+  $('[name=bruto]', b).oninput = upd; if ($('[name=mode]', b)) $('[name=mode]', b).onchange = upd; upd();
 }
 
 /* Rincian perjalanan dinas v1.10: daftar penerima, kuitansi per orang, daftar nominatif */
@@ -2142,7 +2182,7 @@ async function cetakBKK(t) {
 function docBKK(t, pg) {
   const set = S.boot.pengaturan, R = 'text-align:right';
   const bruto = t.kredit - t.debit;
-  const pajak = pg ? pg.pajak.filter(p => p.ref_transaksi === t.ref && (t.status === 'BATAL' || p.status !== 'BATAL')) : [];
+  const pajak = pg ? pg.pajak.filter(p => (p.ref_transaksi === t.ref || p.ref_transaksi === t.ref + '#' + t.no_bukti) && (t.status === 'BATAL' || p.status !== 'BATAL')) : [];
   const potong = pajak.reduce((a, p) => a + p.jumlah, 0), netto = bruto - potong;
   const um = pg && pg.jenis === 'UANG MUKA';
   const sistem = t.akun === S.boot.akunSistem.PAJAK_SETOR ? 'Setoran pajak ke Kas Negara' : t.akun === S.boot.akunSistem.PENGEMBALIAN ? 'Pengembalian sisa dana' : '';
