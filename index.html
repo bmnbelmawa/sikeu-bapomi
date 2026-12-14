@@ -1424,6 +1424,7 @@ async function detailPengajuan(id) {
   if (r.status === 'DIAJUKAN' && has('BENDAHARA') && r.pengusul !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('VERIFIKASI', 'Verifikasi', 'pri'); }
   if (r.status === 'TERVERIFIKASI' && (has('SEKJEN') || has('KETUA')) && r.pengusul !== me && r.verif_oleh !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('SETUJUI', 'Setujui', 'ok'); }
   if (r.status === 'DISETUJUI' && has('BENDAHARA')) { aksi('KEMBALIKAN', 'Kembalikan', '', true); acts.push({ label: 'Catat pembayaran', cls: 'pri', fn: () => { setTimeout(() => formBayar(r)); } }); }
+  if (bolehAlokasi(r)) acts.push({ label: 'Rincian akun', fn: () => { setTimeout(() => formAlokasi(r)); } });
   if (r.status === 'DIBAYAR SEBAGIAN' && has('BENDAHARA')) {
     acts.push({ label: 'Tutup pembayaran (sisa tidak dibayar)', fn: () => { setTimeout(() => formTutupBertahap(r)); } });
     acts.push({ label: 'Bayar tahap berikutnya', cls: 'pri', fn: () => { setTimeout(() => formBayar(r)); } });
@@ -1445,13 +1446,13 @@ async function detailPengajuan(id) {
   <div style="display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap">${chip(r.status)}<b style="font-size:20px">${rp(r.jumlah)}</b><span class="muted small">${esc(terbilang(r.jumlah))}</span></div>
   <dl class="kv">
     <dt>Kegiatan</dt><dd>${esc(r.kegiatan)} — ${esc(kegNama(r.kegiatan))}</dd>
-    <dt>Akun</dt><dd>${esc(r.akun)} ${esc(akunNama(r.akun))}</dd>
+    <dt>Akun</dt><dd>${r.multi_akun ? r.alokasi.map(x => esc(x.akun) + ' ' + esc(akunNama(x.akun)) + ' (' + rp(x.jumlah) + ')').join('; ') : esc(r.akun) + ' ' + esc(akunNama(r.akun))}</dd>
     <dt>Uraian</dt><dd>${esc(r.uraian)}</dd>
     ${r.nominatif ? `<dt>Daftar nominatif</dt><dd>Dibuat dari nominatif perjalanan; ubah atau batalkan melalui tombol <b>Lihat nominatif</b>. Komponen: ${String(r.komponen || '').split(',').map(c => esc((KOMP_NOM.find(k => k.kode === c) || {}).nama || c)).join(' + ')}</dd>` : ''}
     <dt>Penerima</dt><dd>${esc(r.penerima || '—')} ${r.rek_penerima ? '<div class="small muted">' + esc(r.rek_penerima) + '</div>' : ''}</dd>
     <dt>Pengusul</dt><dd>${esc(userNama(r.pengusul))} · ${esc(r.bidang || '')} · ${tgl(r.tanggal)}</dd>
     <dt>Lampiran</dt><dd>${r.lampiran ? `<a href="${esc(r.lampiran)}" target="_blank">Buka lampiran</a>` : '<span class="muted">—</span>'}</dd>
-    <dt>Pagu akun (RAB)</dt><dd>${rp(r.pagu.pagu)} · realisasi ${rp(r.pagu.realisasi)} · komitmen lain ${rp(r.pagu.komitmen)} · <b>sisa ${rp(r.pagu.sisa)}</b></dd>
+    ${r.multi_akun ? '' : `<dt>Pagu akun (RAB)</dt><dd>${rp(r.pagu.pagu)} · realisasi ${rp(r.pagu.realisasi)} · komitmen lain ${rp(r.pagu.komitmen)} · <b>sisa ${rp(r.pagu.sisa)}</b></dd>`}
     ${tahapBayar(r).length > 1 || r.status === 'DIBAYAR SEBAGIAN' ? `<dt>Pembayaran bertahap</dt><dd>Dibayar <b>${rp(r.bayar_bruto)}</b> dari ${rp(r.jumlah)}${Number(r.jumlah) - Number(r.bayar_bruto) > 0 ? ` · ${r.status === 'DIBAYAR SEBAGIAN' ? 'sisa' : 'tidak dibayarkan'} <b>${rp(Number(r.jumlah) - Number(r.bayar_bruto))}</b>` : ' · lunas'}${Number(r.bayar_pajak) ? ' · pajak ' + rp(r.bayar_pajak) + ' · netto ' + rp(r.bayar_netto) : ''}</dd>` : r.bayar_tgl ? `<dt>Pembayaran</dt><dd>${tgl(r.bayar_tgl)} dari ${esc(rekNama(r.bayar_rekening))}: bruto ${rp(r.bayar_bruto)}, pajak ${rp(r.bayar_pajak)}, <b>netto ${rp(r.bayar_netto)}</b> ${r.bayar_bukti ? `· <a href="${esc(r.bayar_bukti)}" target="_blank">bukti</a>` : ''}</dd>` : ''}
     ${r.jenis === 'UANG MUKA' && r.bayar_tgl ? `<dt>Batas pertanggungjawaban</dt><dd>${tgl(batasPJ(r))} ${r.status === 'MENUNGGU PJ' && today() > batasPJ(r) ? chip('LEWAT BATAS') : ''}</dd>` : ''}
     ${r.pj_status ? `<dt>Pertanggungjawaban</dt><dd>${chip(r.pj_status)} realisasi ${rp(r.pj_realisasi)} · sisa ${rp(r.pj_sisa)} ${r.pj_lampiran ? `· <a href="${esc(r.pj_lampiran)}" target="_blank">bukti PJ</a>` : ''}${r.pj_catatan ? `<div class="small muted">${esc(r.pj_catatan)}</div>` : ''}</dd>` : ''}
@@ -1459,6 +1460,7 @@ async function detailPengajuan(id) {
     ${r.pajak.length ? `<dt>Potongan pajak</dt><dd>${r.pajak.map(p => `${esc(p.jenis)} ${rp(p.jumlah)} ${chip(p.status)}`).join('<br>')}</dd>` : ''}
   </dl>
   ${paguWarn ? '<div class="notice warn" style="margin-top:12px">Nilai pengajuan melebihi sisa pagu RAB akun ini.</div>' : ''}
+  ${tabelAlokasi(r)}
   ${tabelTahap(r)}
   ${ringkasPjd(r)}
   ${rincianPJ(r) ? '<h4 style="margin:18px 0 8px">Rincian LPJ uang muka</h4>' + tabelRincianPJ(rincianPJ(r)) : ''}
@@ -1478,7 +1480,46 @@ async function detailPengajuan(id) {
 }
 
 /* v1.18 pembayaran bertahap: satu SPP dibayar beberapa kali, tiap tahap satu BKK */
-const tahapBayar = r => (r.transaksi || []).filter(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')).sort((a, b) => (a.tanggal + a.no_bukti).localeCompare(b.tanggal + b.no_bukti));
+const tahapBayar = r => {
+  const g = {}, out = [];
+  (r.transaksi || []).filter(t => t.jenis === 'KELUAR' && String(t.ref).endsWith('|BAYAR')).forEach(t => {
+    if (!g[t.no_bukti]) { g[t.no_bukti] = Object.assign({}, t, { kredit: 0, debit: 0, rows: [] }); out.push(g[t.no_bukti]); }
+    g[t.no_bukti].kredit += Number(t.kredit) || 0; g[t.no_bukti].rows.push(t);
+  });
+  return out.sort((a, b) => (a.tanggal + a.no_bukti).localeCompare(b.tanggal + b.no_bukti));
+};
+function tabelAlokasi(r) {
+  if (!r.multi_akun) return '';
+  const al = r.alokasi || [], tot = k => al.reduce((a, x) => a + Number(x[k] || 0), 0);
+  return `<h4 style="margin:18px 0 8px">Rincian pembebanan akun</h4><div class="tw"><table class="t"><thead><tr><th>Akun</th><th class="num">Rincian SPP</th><th class="num">Dibayar</th><th class="num">Belum dibayar</th><th class="num">Sisa pagu RAB*</th></tr></thead><tbody>
+  ${al.map(x => `<tr><td>${esc(x.akun)} <span class="small muted">${esc(akunNama(x.akun))}</span></td><td class="num">${rp(x.jumlah)}</td><td class="num">${rp(x.dibayar)}</td><td class="num">${rp(x.jumlah - x.dibayar)}</td><td class="num small">${rp(x.sisa_pagu)}</td></tr>`).join('')}
+  <tr><td><b>Total</b></td><td class="num"><b>${rp(tot('jumlah'))}</b></td><td class="num"><b>${rp(tot('dibayar'))}</b></td><td class="num"><b>${rp(tot('jumlah') - tot('dibayar'))}</b></td><td></td></tr>
+  </tbody></table></div><div class="small muted" style="margin-top:4px">* sisa pagu akun di luar SPP ini. Setiap pembayaran dicatat ke masing-masing akun dalam satu nomor BKK.</div>`;
+}
+const bolehAlokasi = r => r.jenis !== 'UANG MUKA' && !r.nominatif && (
+  (r.pengusul === S.boot.user.email && ['DIAJUKAN', 'DIKEMBALIKAN'].includes(r.status)) ||
+  ((has('BENDAHARA') || has('SEKJEN')) && ['DIAJUKAN', 'TERVERIFIKASI', 'DISETUJUI', 'DIBAYAR SEBAGIAN'].includes(r.status)));
+function formAlokasi(r) {
+  const rab = [...new Set((S.boot.rab || []).filter(x => x.kegiatan === r.kegiatan).map(x => x.akun))];
+  const pilihan = S.boot.akun.filter(a => a.kelompok === 'BELANJA' && a.aktif !== 'TIDAK' && (!rab.length || rab.includes(a.kode)));
+  const awal = (r.alokasi && r.alokasi.length ? r.alokasi : [{ akun: r.akun, jumlah: r.jumlah, dibayar: 0 }]);
+  const baris = x => `<div class="alr" style="display:grid;grid-template-columns:1fr 200px 32px;gap:8px;margin-bottom:6px"><select class="in" data-a>${opt(pilihan.map(a => ({ v: a.kode, l: a.kode + ' ' + a.nama })), x.akun)}</select><input class="in" type="number" data-j value="${x.jumlah || ''}" min="0" step="any"><button class="btn" type="button" data-del title="Hapus">×</button></div>`;
+  const b = modal('Rincian pembebanan akun — ' + r.nomor, `<div class="notice" style="margin-bottom:12px">Nilai SPP <b>${rp(r.jumlah)}</b> tetap; rincian ini hanya membagi pembebanannya ke akun RAB yang sesuai (mis. uang saku 5102 dan taksi bandara 5106). ${r.status === 'DIBAYAR SEBAGIAN' ? 'Rincian akun yang sudah dibayar tidak boleh lebih kecil dari yang sudah dibayar.' : ''}</div>
+    <div id="alRows">${awal.map(baris).join('')}</div><button class="btn" type="button" id="alAdd">+ Tambah akun</button>
+    <div class="small" id="alTot" style="margin-top:10px"></div>
+    <div class="fg" style="margin-top:10px">${field('Catatan', '<input class="in" name="catatan" placeholder="mis. taksi bandara dibebankan ke transportasi lokal sesuai RAB">', 'full')}</div>`,
+    [{ label: 'Batal' }, { label: 'Simpan rincian', cls: 'pri', fn: async b => {
+      const rows = $$('.alr', b).map(x => ({ akun: $('[data-a]', x).value, jumlah: +$('[data-j]', x).value || 0 })).filter(x => x.jumlah > 0);
+      const t = rows.reduce((a, x) => a + x.jumlah, 0);
+      if (t !== Number(r.jumlah)) throw new Error('Total rincian ' + rp(t) + ' harus sama dengan nilai SPP ' + rp(r.jumlah) + '.');
+      await call('alokasiAkun', { id: r.id, alokasi: rows, catatan: formData(b).catatan }); toast('Rincian akun ' + r.nomor + ' disimpan.'); detailPengajuan(r.id);
+    } }]);
+  const upd = () => { const t = $$('[data-j]', b).reduce((a, x) => a + (+x.value || 0), 0), sl = Number(r.jumlah) - t;
+    $('#alTot', b).innerHTML = `Total rincian <b>${rp(t)}</b> dari ${rp(r.jumlah)}` + (sl ? ` · <span style="color:#b42318">selisih ${rp(sl)}</span>` : ' · <span style="color:var(--ok,#067647)">sesuai</span>'); };
+  const wire = () => { $$('[data-j]', b).forEach(x => x.oninput = upd); $$('[data-del]', b).forEach(x => x.onclick = () => { if ($$('.alr', b).length > 1) { x.closest('.alr').remove(); upd(); } }); };
+  $('#alAdd', b).onclick = () => { $('#alRows', b).insertAdjacentHTML('beforeend', baris({ akun: '', jumlah: '' })); wire(); };
+  wire(); upd();
+}
 function tabelTahap(r) {
   const th = tahapBayar(r);
   if (th.length < 2 && r.status !== 'DIBAYAR SEBAGIAN') return '';
@@ -1509,7 +1550,8 @@ function formBayar(r) {
     ${field('Tanggal bayar', `<input class="in" type="date" name="tanggal" value="${today()}">`)}
     ${field('Dibayar dari', `<select class="in" name="rekening">${opt(reks.map(x => ({ v: x.kode, l: x.nama })), keg.rekening)}</select>`)}
     ${penampungField()}
-    ${field('Nilai bruto dibayar (sebelum potongan pajak)', `<input class="in" type="number" name="bruto" value="${sisa}" max="${sisa}" min="1" step="any" style="font-weight:700">`)}
+    ${r.multi_akun ? `<div class="full"><label class="f">Rincian per akun pada pembayaran ini</label>${r.alokasi.map(x => `<div style="display:grid;grid-template-columns:1fr 220px;gap:8px;align-items:center;margin-bottom:6px"><span class="small"><b>${esc(x.akun)}</b> ${esc(akunNama(x.akun))} <span class="muted">· belum dibayar ${rp(x.jumlah - x.dibayar)}</span></span><input class="in" type="number" data-rak="${esc(x.akun)}" value="${x.jumlah - x.dibayar}" max="${x.jumlah - x.dibayar}" min="0" step="any"></div>`).join('')}</div>` : ''}
+    ${field('Nilai bruto dibayar (sebelum potongan pajak)', `<input class="in" type="number" name="bruto" value="${sisa}" max="${sisa}" min="1" step="any" style="font-weight:700"${r.multi_akun ? ' readonly title="Jumlah dari rincian per akun"' : ''}>`)}
     ${field('Netto ditransfer = nominal di bukti transfer', '<div class="in" id="netto" style="background:#f7f9fc;font-weight:700"></div>')}
     <div class="full small" id="selisihBayar"></div>
     <div class="full" id="tahapBox" style="${sebagian ? '' : 'display:none'}">
@@ -1525,6 +1567,7 @@ function formBayar(r) {
     label: 'Simpan pembayaran', cls: 'pri', fn: async b => {
       const d = formData(b); d.id = r.id; d.pajak = pajakRows(b);
       d.bertahap = sebagian || d.mode === 'BERTAHAP'; delete d.mode;
+      if (r.multi_akun) d.rincian = $$('[data-rak]', b).map(x => ({ akun: x.dataset.rak, jumlah: +x.value || 0 })).filter(x => x.jumlah > 0);
       if (!(Number(d.bruto) > 0)) throw new Error('Isi nilai bruto yang dibayarkan.');
       if (Number(d.bruto) > sisa) throw new Error('Nilai dibayarkan melebihi ' + (sebagian ? 'sisa SPP' : 'nilai yang disetujui') + ' (' + rp(sisa) + ').');
       if (d.bertahap && !String(d.ket_tahap || '').trim()) throw new Error('Isi penerima/keterangan pada tahap ini.');
@@ -1543,7 +1586,9 @@ function formBayar(r) {
   };
   if ($('.pjk', b)) wirePajak(b, upd, () => $('[name=bruto]', b).value);
   wirePenampung(b, () => r.kegiatan, $('[name=rekening]', b));
-  $('[name=bruto]', b).oninput = upd; if ($('[name=mode]', b)) $('[name=mode]', b).onchange = upd; upd();
+  $('[name=bruto]', b).oninput = upd; if ($('[name=mode]', b)) $('[name=mode]', b).onchange = upd;
+  $$('[data-rak]', b).forEach(x => x.oninput = () => { $('[name=bruto]', b).value = $$('[data-rak]', b).reduce((a, y) => a + (+y.value || 0), 0); upd(); });
+  upd();
 }
 
 /* Rincian perjalanan dinas v1.10: daftar penerima, kuitansi per orang, daftar nominatif */
@@ -2181,7 +2226,10 @@ async function cetakBKK(t) {
 }
 function docBKK(t, pg) {
   const set = S.boot.pengaturan, R = 'text-align:right';
-  const bruto = t.kredit - t.debit;
+  // v1.19: satu BKK pembayaran SPP bisa terdiri dari beberapa akun (baris transaksi bernomor sama)
+  const sejenis = pg && String(t.ref || '').endsWith('|BAYAR') ? (pg.transaksi || []).filter(x => x.no_bukti === t.no_bukti && x.ref === t.ref && x.jenis === 'KELUAR') : [];
+  const grup = sejenis.length > 1 ? sejenis : [t];
+  const bruto = grup.reduce((a, x) => a + (Number(x.kredit) || 0) - (Number(x.debit) || 0), 0);
   const pajak = pg ? pg.pajak.filter(p => (p.ref_transaksi === t.ref || p.ref_transaksi === t.ref + '#' + t.no_bukti) && (t.status === 'BATAL' || p.status !== 'BATAL')) : [];
   const potong = pajak.reduce((a, p) => a + p.jumlah, 0), netto = bruto - potong;
   const um = pg && pg.jenis === 'UANG MUKA';
@@ -2197,7 +2245,7 @@ function docBKK(t, pg) {
   <tr><td>Uang sejumlah</td><td>:</td><td><b>${rp(bruto)}</b></td></tr>
   <tr><td>Terbilang</td><td>:</td><td><i>${esc(terbilang(bruto))}</i></td></tr>
   <tr><td>Untuk pembayaran</td><td>:</td><td>${esc(t.uraian)}${sistem ? ' (' + sistem + ')' : ''}</td></tr>
-  <tr><td>Kegiatan / akun</td><td>:</td><td>${t.kegiatan ? esc(t.kegiatan) + ' — ' + esc(kegNama(t.kegiatan)) + ' · ' : ''}${esc(t.akun)} ${esc(akunNama(t.akun))}</td></tr>
+  <tr><td>Kegiatan / akun</td><td>:</td><td>${t.kegiatan ? esc(t.kegiatan) + ' — ' + esc(kegNama(t.kegiatan)) + (grup.length > 1 ? '' : ' · ') : ''}${grup.length > 1 ? grup.map(x => '<br>' + esc(x.akun) + ' ' + esc(akunNama(x.akun)) + ': ' + rp(x.kredit)).join('') : esc(t.akun) + ' ' + esc(akunNama(t.akun))}</td></tr>
   <tr><td>Dibayar dari</td><td>:</td><td>${esc(rekNama(t.rekening))} · tanggal ${tglP(t.tanggal)}</td></tr>
   <tr><td>Dasar pembayaran</td><td>:</td><td>${pg ? 'Pengajuan ' + esc(pg.nomor) + ', disetujui ' + esc(setuju.nama) + (setuju.tgl ? ' pada ' + tglP(setuju.tgl) : '') : 'Pengeluaran langsung Bendahara (tanpa pengajuan)'}</td></tr>
   </table>
