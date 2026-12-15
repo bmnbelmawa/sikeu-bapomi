@@ -630,7 +630,7 @@ table.t th{color:var(--em)}
   .only-print{display:revert!important}
   @page{size:215mm 330mm;margin:18mm 16mm}
   @page lanskap{size:330mm 215mm;margin:10mm 10mm}
-  body.printing #login,body.printing #app,body.printing #modal,body.printing #toast,body.printing #busy{display:none!important}
+  body.printing #login,body.printing #app,body.printing #modal,body.printing #toast,body.printing #busy,body.printing #pub{display:none!important}
   body.printing #print{display:block}
   body{background:#fff}
 }
@@ -1157,6 +1157,8 @@ jamPortal(); setInterval(jamPortal, 30000);
 async function reloadBoot() { S.boot = await call('bootstrap'); }
 
 async function start() {
+  muatQR();
+  if (window.DOK_PUBLIK || /[?&]dok=/.test(location.search)) return tampilPublik();
   if (!S.token) return showLogin();
   try { await reloadBoot(); } catch (e) { return showLogin(); }
   const u = S.boot.user;
@@ -1165,6 +1167,46 @@ async function start() {
   go('beranda');
 }
 function showLogin() { $('#login').classList.remove('hidden'); $('#app').classList.add('hidden'); }
+
+/* v1.22: QR verifikasi + tampilan publik BKK/SPP (tanpa login, lewat tautan bertanda kode) */
+let QR_P = null;
+function muatQR() {
+  if (window.qrcode) return Promise.resolve();
+  if (QR_P) return QR_P;
+  QR_P = new Promise(res => { const sc = document.createElement('script'); sc.src = 'https:' + '/' + '/cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js'; sc.onload = () => res(); sc.onerror = () => { QR_P = null; res(); }; document.head.appendChild(sc); });
+  return QR_P;
+}
+function qrBlok(url) {
+  if (!url || !window.qrcode) return '';
+  let src = '';
+  try { const q = qrcode(0, 'M'); q.addData(url); q.make(); src = q.createDataURL(3, 2); } catch (e) { return ''; }
+  return `<div class="qr-ver" style="display:flex;gap:10px;align-items:center;margin-top:14px;font-size:8pt;line-height:1.35"><img src="${src}" width="84" height="84" alt="QR verifikasi" style="width:84px;height:84px;flex:0 0 84px"><div><b>Verifikasi keaslian dokumen</b><br>Pindai kode QR ini untuk membuka dokumen langsung dari SIKEU BAPOMI dan memastikan isi serta statusnya sesuai catatan sistem.</div></div>`;
+}
+async function tampilPublik() {
+  const q = window.DOK_PUBLIK || Object.fromEntries(new URLSearchParams(location.search));
+  $('#login').classList.add('hidden'); $('#app').classList.add('hidden');
+  const box = document.createElement('div'); box.id = 'pub'; box.style.cssText = 'max-width:900px;margin:24px auto;padding:0 14px';
+  document.body.appendChild(box);
+  box.innerHTML = '<div class="card"><div class="bd">Memuat dokumen…</div></div>';
+  try {
+    await muatQR();
+    const d = await call('dokPublik', { dok: q.dok, id: q.id, k: q.k });
+    S.boot = d.boot;
+    const html = d.jenis === 'SPP' ? docSPP(d.pg) : docBKK(d.trx, d.pg);
+    const nama = d.jenis === 'SPP' ? d.pg.nomor : d.trx.no_bukti;
+    const ok = !d.batal;
+    box.innerHTML = `<div class="notice ${ok ? 'ok' : 'warn'}" style="margin-bottom:12px;${ok ? '' : 'border-color:#b42318;color:#b42318'}">${ok
+      ? `<b>✔ Dokumen terdaftar di SIKEU BAPOMI.</b> ${esc(d.jenis)} <b>${esc(nama)}</b> sesuai catatan sistem — status <b>${esc(d.status)}</b>. Diperiksa ${esc(d.waktu)} WIB.`
+      : `<b>✖ DOKUMEN INI TELAH DIBATALKAN.</b> ${esc(d.jenis)} <b>${esc(nama)}</b> tidak berlaku${d.batal_alasan ? ': ' + esc(d.batal_alasan) : ''}. Diperiksa ${esc(d.waktu)} WIB.`}</div>
+      <div class="toolbar" style="margin-bottom:10px"><span class="small muted">${esc(d.boot.pengaturan.NAMA_SINGKAT || 'SIKEU BAPOMI')} · tampilan baca saja</span><span class="sp"></span><button class="btn" id="pubWord">Unduh Word</button><button class="btn pri" id="pubPdf">Cetak / simpan PDF</button></div>
+      <div class="card"><div class="bd"><div class="doc" id="pubDoc">${html}</div></div></div>`;
+    $('#pubPdf').onclick = () => { $('#print').innerHTML = `<div class="doc">${html}</div>`; document.body.classList.add('printing'); setTimeout(() => { window.print(); setTimeout(() => document.body.classList.remove('printing'), 500); }, 150); };
+    $('#pubWord').onclick = () => unduhWord($('#pubDoc'), nama);
+    document.title = nama + ' — SIKEU BAPOMI';
+  } catch (e) {
+    box.innerHTML = `<div class="notice warn" style="border-color:#b42318;color:#b42318"><b>Dokumen tidak dapat ditampilkan.</b> ${esc(e.message || e)}</div>`;
+  }
+}
 function showApp() {
   const u = S.boot.user;
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
@@ -2300,6 +2342,7 @@ function docBKK(t, pg) {
     ${blk('Dibayar oleh,', 'Bendahara', userNama(t.dicatat_oleh) || set.NAMA_BENDAHARA, '', t.dicatat_oleh)}
     ${blk(esc(set.KOTA || 'Jakarta') + ', ' + tglP(t.tanggal), um ? 'Penerima uang muka' : 'Penerima', t.pihak || (pg && (pg.penerima || userNama(pg.pengusul))), bruto > 5000000 ? '<div class="meterai">meterai<br>Rp10.000</div>' : '<div class="sp"></div>')}
   </div>
+  ${qrBlok((pg && pg.tautan && pg.tautan.bkk && pg.tautan.bkk[t.no_bukti]) || t.tautan)}
   <p style="font-size:8.5pt;margin-top:20px">Dicetak dari SIKEU ${esc(S.boot.app.VERSI)}${t.status === 'BATAL' ? ' · TRANSAKSI INI TELAH DIBATALKAN: ' + esc(t.batal_alasan) : ''}. Lembar 1 untuk penerima, lembar 2 arsip Bendahara; unggah salinan bertanda tangan sebagai bukti transaksi.</p></div>`;
 }
 function docKuitansi(t) {
@@ -3096,14 +3139,14 @@ function docBerkas(d) {
   <table class="p"><thead><tr><th style="width:28px">No</th><th style="width:80px">Tanggal</th><th style="width:95px">No. BKK</th><th style="width:95px">No. SPP</th><th>Uraian / penerima</th><th style="width:45px">Akun</th><th style="width:95px">Jumlah (Rp)</th><th class="no-print" style="width:190px">Unduh</th>${adaKolom}</tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="muted">Tidak ada pengeluaran pada periode ini.</td></tr>'}</tbody>
   <tfoot><tr><td colspan="6"><b>Jumlah</b></td><td style="${R}"><b>${rpn(tot)}</b></td><td class="no-print"></td><td class="only-print"></td></tr></tfoot></table>
-  <div class="only-print" style="font-size:9pt;margin-top:8px">Kolom <b>Kelengkapan berkas</b>: centang (☑) setiap dokumen yang sudah dicetak terpisah dan disatukan dengan daftar ini. BKK dan SPP dicetak dari menu Laporan → Berkas Transaksi (tombol BKK/SPP pada tiap baris); nama <u>Bukti bayar</u> dan <u>Lampiran</u> bertaut ke file aslinya.</div>
+  <div class="only-print" style="font-size:9pt;margin-top:8px">Kolom <b>Kelengkapan berkas</b>: centang (☑) setiap dokumen yang sudah dicetak terpisah dan disatukan dengan daftar ini. semua nama dokumen dapat diklik: <u>BKK</u> dan <u>SPP</u> membuka dokumen di SIKEU tanpa perlu login (juga lewat QR code pada dokumen cetaknya), <u>Bukti bayar</u> dan <u>Lampiran</u> membuka file aslinya.</div>
   <table class="only-print" style="width:100%;margin-top:18px;font-size:10pt;border:none"><tr><td style="border:none;width:50%;vertical-align:top">Diperiksa oleh,<br><br><br><br>(..............................)</td><td style="border:none;width:50%;vertical-align:top">${esc(d.pengaturan.KOTA || '')}, ....................<br>Disusun oleh,<br><br><br>(..............................)</td></tr></table>`;
 }
 /* v1.21: kolom ceklis kelengkapan untuk versi cetak/Word daftar berkas */
 function cekBerkas(x) {
   const k = '☐ ', it = [];
-  it.push(k + 'BKK ' + esc(x.no_bukti));
-  if (x.spp) it.push(k + 'SPP ' + esc(x.spp.nomor));
+  it.push(k + (x.tautan_bkk ? `<a href="${esc(x.tautan_bkk)}">BKK ${esc(x.no_bukti)}</a>` : 'BKK ' + esc(x.no_bukti)));
+  if (x.spp) it.push(k + (x.spp.tautan ? `<a href="${esc(x.spp.tautan)}">SPP ${esc(x.spp.nomor)}</a>` : 'SPP ' + esc(x.spp.nomor)));
   it.push(k + (x.bukti ? `<a href="${esc(x.bukti)}">Bukti bayar</a>` : 'Bukti bayar <i>(belum ada)</i>'));
   if (x.spp) it.push(k + (x.spp.lampiran ? `<a href="${esc(x.spp.lampiran)}">Lampiran SPP</a>` : 'Lampiran SPP <i>(belum ada)</i>'));
   if (x.spp && x.spp.pj_lampiran) it.push(k + `<a href="${esc(x.spp.pj_lampiran)}">Lampiran LPJ</a>`);
@@ -3114,8 +3157,8 @@ function wireBerkas(d, v) {
   $('#pGo', v).insertAdjacentHTML('afterend', '<select class="in" id="pFmt" title="Format unduhan BKK/SPP"><option value="pdf">BKK/SPP: PDF</option><option value="word">BKK/SPP: Word</option></select><button class="btn" id="bZipAll">Unduh semua (ZIP)</button>');
   const fmt = () => $('#pFmt').value;
   const trxUtama = x => x.rows.find(r => /\|BAYAR$/.test(r.ref || '')) || x.rows[0];
-  const htmlBKK = async x => { const t = trxUtama(x); const id = String(t.ref || '').split('|'); const pg = id[1] === 'BAYAR' ? await call('getPengajuan', { id: id[0] }) : null; return docBKK(t, pg); };
-  const htmlSPP = async x => docSPP(await call('getPengajuan', { id: x.spp.id }));
+  const htmlBKK = async x => { await muatQR(); const t = Object.assign({}, trxUtama(x), { tautan: x.tautan_bkk }); const id = String(t.ref || '').split('|'); const pg = id[1] === 'BAYAR' ? await call('getPengajuan', { id: id[0] }) : null; return docBKK(t, pg); };
+  const htmlSPP = async x => { await muatQR(); return docSPP(await call('getPengajuan', { id: x.spp.id })); };
   const keluarkan = async (html, nama, ttd) => { if (fmt() === 'word') simpanBlob(wordDariHtml(html, nama, true), nama + '.doc'); else printDoc(html, ttd); };
   async function isiZip(zip, x, folder) {
     const pre = folder ? folder + '/' : '';
@@ -3881,6 +3924,7 @@ function docSPP(r) {
     <div data-ttd="${esc(r.verif_oleh || '')}">Diverifikasi,<br>Bendahara<div class="sp"></div><b><u>${esc(r.verif_oleh ? userNama(r.verif_oleh) : '(..............................)')}</u></b><br><small>${r.verif_tgl ? tglP(r.verif_tgl) : ''}</small></div>
     <div data-ttd="${esc(r.setuju_oleh || '')}">Disetujui,<br>${r.setuju_oleh ? esc((S.boot.users.find(u => u.email === r.setuju_oleh) || {}).jabatan || 'Sekretaris Jenderal') : 'Sekretaris Jenderal'}<div class="sp"></div><b><u>${esc(r.setuju_oleh ? userNama(r.setuju_oleh) : (S.boot.pengaturan.NAMA_SEKJEN || '(..............................)'))}</u></b><br><small>${r.setuju_tgl ? tglP(r.setuju_tgl) : ''}</small></div>
   </div>
+  ${qrBlok(r.tautan && r.tautan.spp)}
   <p style="font-size:8.5pt;margin-top:24px">Dicetak dari SIKEU BAPOMI. Status: ${esc(r.status)}. Persetujuan tercatat secara elektronik pada riwayat pengajuan.</p>`;
 }
 
@@ -3998,9 +4042,9 @@ async function vPengaturan(v) {
   const keys = Object.keys(set).filter(k => !/^SEQ_|FOLDER_BUKTI_ID|TTD_FOLDER_ID|BATAS_SETUJU_SEKJEN|CADANGAN_FOLDER_ID|TELEGRAM_BOT|WA_GATEWAY|^TUTUP_BUKU_|NIP_KETUA_UMUM/.test(k));
   const lbl = { NAMA_ORGANISASI: 'Nama organisasi (kop)', NAMA_SINGKAT: 'Nama singkat', NAMA_INTERNASIONAL: 'Nama internasional', ALAMAT: 'Alamat', TELEPON: 'Telepon', EMAIL: 'Email', KOTA: 'Kota penandatanganan', TAHUN_BUKU: 'Tahun buku aktif', NAMA_KETUA_UMUM: 'Nama Ketua Umum', NAMA_SEKJEN: 'Nama Sekretaris Jenderal', NAMA_BENDAHARA: 'Nama Bendahara', NPWP: 'NPWP organisasi', BATAS_SETUJU_SEKJEN: 'Batas persetujuan Sekjen (Rp)', MAKS_UPLOAD_MB: 'Maks. ukuran unggahan (MB)', FAVICON_URL: 'Ikon tab browser (URL gambar PNG publik)',
     BATAS_PENGELUARAN_LANGSUNG: 'Batas belanja langsung tanpa pengajuan (Rp)', BATAS_PENGELUARAN_LANGSUNG_BULANAN: 'Plafon belanja langsung per bulan (Rp, 0 = tanpa batas)', AMBANG_INFO_KETUA: 'Pengajuan ≥ nilai ini diberitahukan ke Ketua Umum (Rp, 0 = tidak)', BATAS_WAJIB_BUKTI_PENERIMAAN: 'Penerimaan bank wajib bukti mulai (Rp)', HARI_BATAS_PJ: 'Batas pertanggungjawaban uang muka (hari)',
-    BATAS_KAS_TUNAI: 'Saldo maksimal kas tunai (Rp, 0 = tanpa batas)', IURAN_ANGGOTA_TAHUNAN: 'Iuran anggota per provinsi per tahun (Rp)', IURAN_PENGURUS_BULANAN: 'Iuran pengurus per bulan (Rp)', NOTIF_EMAIL: 'Email pemberitahuan (YA/TIDAK)', AKSES_DRIVE_LANGSUNG: 'Bagikan folder bukti di Google Drive (YA/TIDAK)' };
-  const hintK = { AKSES_DRIVE_LANGSUNG: 'Bukti selalu bisa dibuka melalui aplikasi sesuai hak peran. YA hanya bila perlu membuka langsung di Drive; jalankan setup lagi setelah mengubahnya.', IURAN_ANGGOTA_TAHUNAN: 'Sesuai keputusan Rakernas/Munas (AD/ART tidak menetapkan besaran). 0 = belum ditetapkan; laporan iuran tidak menghitung tunggakan.', IURAN_PENGURUS_BULANAN: '0 = belum ditetapkan.', NOTIF_EMAIL: 'Email dikirim dari akun pemilik aplikasi ke pihak yang perlu bertindak, serta ringkasan tenggat setiap pagi.' };
-  v.innerHTML = `<div class="card"><div class="bd"><form class="fg" id="fSet">${keys.map(k => field(lbl[k] || k, `<input class="in" name="${k}" value="${esc(set[k])}">`, /ALAMAT|NAMA_ORG|FAVICON/.test(k) ? 'full' : '', hintK[k] ? hintK[k] : k === 'FAVICON_URL' ? 'Diisi otomatis dengan logo BAPOMI. Untuk mengganti: unggah gambar persegi (PNG) ke Google Drive, bagikan “Siapa saja yang memiliki link”, lalu isi https://drive.google.com/thumbnail?id=ID_FILE&amp;sz=w96. Perubahan tampil setelah Versi baru diterapkan.' : '')).join('')}</form>
+    BATAS_KAS_TUNAI: 'Saldo maksimal kas tunai (Rp, 0 = tanpa batas)', IURAN_ANGGOTA_TAHUNAN: 'Iuran anggota per provinsi per tahun (Rp)', IURAN_PENGURUS_BULANAN: 'Iuran pengurus per bulan (Rp)', NOTIF_EMAIL: 'Email pemberitahuan (YA/TIDAK)', AKSES_DRIVE_LANGSUNG: 'Bagikan folder bukti di Google Drive (YA/TIDAK)', TAUTAN_PUBLIK: 'Tautan & QR publik BKK/SPP (YA/TIDAK)', URL_APLIKASI: 'Alamat aplikasi untuk tautan/QR' };
+  const hintK = { AKSES_DRIVE_LANGSUNG: 'Bukti selalu bisa dibuka melalui aplikasi sesuai hak peran. YA hanya bila perlu membuka langsung di Drive; jalankan setup lagi setelah mengubahnya.', IURAN_ANGGOTA_TAHUNAN: 'Sesuai keputusan Rakernas/Munas (AD/ART tidak menetapkan besaran). 0 = belum ditetapkan; laporan iuran tidak menghitung tunggakan.', IURAN_PENGURUS_BULANAN: '0 = belum ditetapkan.', NOTIF_EMAIL: 'Email dikirim dari akun pemilik aplikasi ke pihak yang perlu bertindak, serta ringkasan tenggat setiap pagi.', TAUTAN_PUBLIK: 'Siapa pun yang memegang tautan/QR dapat melihat dokumen itu saja (termasuk nama penerima, rekening, nilai). TIDAK = semua tautan langsung tidak berlaku.', URL_APLIKASI: 'Biasanya alamat /exec aplikasi. Kosongkan untuk memakai alamat deployment saat ini.' };
+  v.innerHTML = `<div class="card"><div class="bd"><form class="fg" id="fSet">${keys.map(k => field(lbl[k] || k, `<input class="in" name="${k}" value="${esc(set[k])}">`, /ALAMAT|NAMA_ORG|FAVICON|URL_APLIKASI/.test(k) ? 'full' : '', hintK[k] ? hintK[k] : k === 'FAVICON_URL' ? 'Diisi otomatis dengan logo BAPOMI. Untuk mengganti: unggah gambar persegi (PNG) ke Google Drive, bagikan “Siapa saja yang memiliki link”, lalu isi https://drive.google.com/thumbnail?id=ID_FILE&amp;sz=w96. Perubahan tampil setelah Versi baru diterapkan.' : '')).join('')}</form>
   <div style="margin-top:16px;display:flex;justify-content:flex-end"><button class="btn pri" id="bSave">Simpan pengaturan</button></div></div></div>
   <p class="hint">Struktur kepengurusan mengikuti AD Pasal 13: Ketua Umum PP BAPOMI dijabat ex-officio oleh Direktur Pembelajaran dan Kemahasiswaan. Persetujuan pengajuan dana dilakukan Sekretaris Jenderal; Ketua Umum mengetahui laporan tahunan dan menyetujui RAB. Nama pada Pengaturan dipakai sebagai penanda tangan di berkas cetak.</p>`;
   $('#bSave', v).onclick = async () => { try { await call('simpanPengaturan', { data: formData($('#fSet')) }); await reloadBoot(); showApp(); toast('Pengaturan disimpan.'); render(); } catch (e) { fail(e); } };
