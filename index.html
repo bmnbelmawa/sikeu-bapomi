@@ -623,9 +623,11 @@ table.t th{color:var(--em)}
   .tabs{margin:0 0 14px;padding:0;flex-wrap:nowrap;overflow-x:auto}
 }
 
+.only-print{display:none}
 @media print{
   #bnav{display:none!important}
   .no-print{display:none!important}
+  .only-print{display:revert!important}
   @page{size:215mm 330mm;margin:18mm 16mm}
   @page lanskap{size:330mm 215mm;margin:10mm 10mm}
   body.printing #login,body.printing #app,body.printing #modal,body.printing #toast,body.printing #busy{display:none!important}
@@ -2990,6 +2992,7 @@ function unduhWord(src, nama, opsi) {
   });
   clone.querySelectorAll('.pb').forEach(x => { const br = document.createElement('br'); br.setAttribute('clear', 'all'); br.setAttribute('style', 'page-break-before:always'); x.replaceWith(br); });
   clone.querySelectorAll('button, .no-print').forEach(x => x.remove());
+  clone.querySelectorAll('.only-print').forEach(x => { x.classList.remove('only-print'); x.style.display = ''; });
   const parts = [];
   clone.querySelectorAll('img').forEach(im => {
     const m = String(im.getAttribute('src') || '').match(/^data:([^;]+);base64,(.*)$/);
@@ -3083,14 +3086,28 @@ function docBerkas(d) {
   const btn = (i, a, l, ok) => ok ? `<button class="btn sm" data-b="${a}" data-i="${i}">${l}</button>` : '';
   const rows = L.map((x, i) => tr([{ v: i + 1, st: 'text-align:center' }, tglP(x.tanggal), esc(x.no_bukti), x.spp ? esc(x.spp.nomor) : '<span class="muted">—</span>',
     esc(String(x.uraian || '').split('\n')[0].slice(0, 140)) + (x.pihak ? '<br><small>' + esc(x.pihak) + '</small>' : ''), esc(x.akun.join(', ')), { v: rpn(x.jumlah), st: R },
-    { v: `<div class="no-print" style="display:flex;flex-wrap:wrap;gap:4px">${btn(i, 'bkk', 'BKK', true)}${btn(i, 'spp', 'SPP', !!x.spp)}${btn(i, 'paket', 'BKK+SPP', !!x.spp)}${btn(i, 'bukti', 'Bukti bayar', !!x.bukti)}${btn(i, 'lamp', 'Lampiran', !!(x.spp && x.spp.lampiran))}${btn(i, 'zip', 'ZIP', true)}</div>`, c: 'no-print' }])).join('');
+    { v: `<div class="no-print" style="display:flex;flex-wrap:wrap;gap:4px">${btn(i, 'bkk', 'BKK', true)}${btn(i, 'spp', 'SPP', !!x.spp)}${btn(i, 'paket', 'BKK+SPP', !!x.spp)}${btn(i, 'bukti', 'Bukti bayar', !!x.bukti)}${btn(i, 'lamp', 'Lampiran', !!(x.spp && x.spp.lampiran))}${btn(i, 'zip', 'ZIP', true)}</div>`, c: 'no-print' },
+    { v: cekBerkas(x), c: 'only-print', st: 'font-size:9pt;line-height:1.5;white-space:nowrap' }])).join('');
   const tot = L.reduce((a, x) => a + x.jumlah, 0);
   const milik = !has('BENDAHARA', 'SEKJEN', 'ADMIN');
+  const adaKolom = '<th class="only-print" style="width:120px">Kelengkapan berkas</th>';
   return kop(d.pengaturan) + `<h2>Daftar Berkas Transaksi Pengeluaran</h2><div class="subt">${d.kegiatan ? esc(d.kegiatan.nama) + '<br>' : ''}${milik ? 'Pengajuan yang Anda usulkan · ' : ''}Periode ${tglP(d.dari)} s.d. ${tglP(d.sampai)}</div>
   <div class="no-print notice" style="margin-bottom:10px">Setiap baris dapat diunduh: <b>BKK</b> dan <b>SPP</b> (PDF lewat jendela cetak, atau Word sesuai pilihan format di atas), <b>Bukti bayar</b> dan <b>Lampiran</b> (file asli), atau <b>ZIP</b> berisi semuanya. Tombol “Unduh semua (ZIP)” mengemas seluruh baris dalam satu file.</div>
-  <table class="p"><thead><tr><th style="width:28px">No</th><th style="width:80px">Tanggal</th><th style="width:95px">No. BKK</th><th style="width:95px">No. SPP</th><th>Uraian / penerima</th><th style="width:45px">Akun</th><th style="width:95px">Jumlah (Rp)</th><th class="no-print" style="width:190px">Unduh</th></tr></thead>
+  <table class="p"><thead><tr><th style="width:28px">No</th><th style="width:80px">Tanggal</th><th style="width:95px">No. BKK</th><th style="width:95px">No. SPP</th><th>Uraian / penerima</th><th style="width:45px">Akun</th><th style="width:95px">Jumlah (Rp)</th><th class="no-print" style="width:190px">Unduh</th>${adaKolom}</tr></thead>
   <tbody>${rows || '<tr><td colspan="8" class="muted">Tidak ada pengeluaran pada periode ini.</td></tr>'}</tbody>
-  <tfoot><tr><td colspan="6"><b>Jumlah</b></td><td style="${R}"><b>${rpn(tot)}</b></td><td class="no-print"></td></tr></tfoot></table>`;
+  <tfoot><tr><td colspan="6"><b>Jumlah</b></td><td style="${R}"><b>${rpn(tot)}</b></td><td class="no-print"></td><td class="only-print"></td></tr></tfoot></table>
+  <div class="only-print" style="font-size:9pt;margin-top:8px">Kolom <b>Kelengkapan berkas</b>: centang (☑) setiap dokumen yang sudah dicetak terpisah dan disatukan dengan daftar ini. BKK dan SPP dicetak dari menu Laporan → Berkas Transaksi (tombol BKK/SPP pada tiap baris); nama <u>Bukti bayar</u> dan <u>Lampiran</u> bertaut ke file aslinya.</div>
+  <table class="only-print" style="width:100%;margin-top:18px;font-size:10pt;border:none"><tr><td style="border:none;width:50%;vertical-align:top">Diperiksa oleh,<br><br><br><br>(..............................)</td><td style="border:none;width:50%;vertical-align:top">${esc(d.pengaturan.KOTA || '')}, ....................<br>Disusun oleh,<br><br><br>(..............................)</td></tr></table>`;
+}
+/* v1.21: kolom ceklis kelengkapan untuk versi cetak/Word daftar berkas */
+function cekBerkas(x) {
+  const k = '☐ ', it = [];
+  it.push(k + 'BKK ' + esc(x.no_bukti));
+  if (x.spp) it.push(k + 'SPP ' + esc(x.spp.nomor));
+  it.push(k + (x.bukti ? `<a href="${esc(x.bukti)}">Bukti bayar</a>` : 'Bukti bayar <i>(belum ada)</i>'));
+  if (x.spp) it.push(k + (x.spp.lampiran ? `<a href="${esc(x.spp.lampiran)}">Lampiran SPP</a>` : 'Lampiran SPP <i>(belum ada)</i>'));
+  if (x.spp && x.spp.pj_lampiran) it.push(k + `<a href="${esc(x.spp.pj_lampiran)}">Lampiran LPJ</a>`);
+  return it.join('<br>');
 }
 function wireBerkas(d, v) {
   const L = d.list || [];
