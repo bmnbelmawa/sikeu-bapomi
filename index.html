@@ -986,6 +986,7 @@ const chip = s => `<span class="chip ${STATUS_CLS[s] || ''}">${esc(s || '—')}<
 
 /* ---------- ikon ---------- */
 const IC = {
+  medal: '<circle cx="12" cy="15" r="5.5"/><path d="M8.5 10.5L6 3h4l2 5 2-5h4l-2.5 7.5M12 12.5v5"/>',
   logout: '<path d="M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 17l-5-5 5-5M5 12h11"/>',
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',
   doc: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
@@ -1019,6 +1020,7 @@ const ROUTES = [
   { grp: 'Perencanaan & Pelaporan' },
   { id: 'anggaran', label: 'Kegiatan & RAB', ic: 'plan', render: vAnggaran },
   { id: 'laporan', label: 'Laporan', ic: 'report', render: vLaporan },
+  { id: 'medali', label: 'Raihan Medali', ic: 'medal', render: vMedali },
   { id: 'temuan', label: 'Temuan Pemeriksaan', ic: 'alert', render: vTemuan, roles: ['ADMIN', 'KETUA', 'SEKJEN', 'BENDAHARA', 'PEMERIKSA'] },
   { grp: 'Administrasi' },
   { id: 'master', label: 'Data Master', ic: 'db', render: vMaster, roles: ['ADMIN', 'BENDAHARA'] },
@@ -3780,6 +3782,176 @@ async function docPaket(y) {
 /* =====================================================================
  *  TEMUAN PEMERIKSAAN
  * =================================================================== */
+/* =====================================================================
+ *  v1.23 RAIHAN MEDALI — dashboard prestasi kontingen
+ * =================================================================== */
+const MDL = { GOLD: { l: 'Emas', c: '#d4a017', bg: '#fef6dc' }, SILVER: { l: 'Perak', c: '#8a94a6', bg: '#eef0f4' }, BRONZE: { l: 'Perunggu', c: '#b0672a', bg: '#f8ebdf' } };
+const MDL_K = ['GOLD', 'SILVER', 'BRONZE'];
+const KATA_BEREGU = /team|relay|pair|ganda|triple|regu|tournament|doubles|mixed|beregu|estafet/i;
+function kelompokMedali(rows) {
+  const ev = new Map();
+  rows.forEach(r => {
+    const k = r.no + '|' + r.medali + '|' + r.cabor + '|' + r.nomor;
+    if (!ev.has(k)) ev.set(k, { no: r.no, tanggal: r.tanggal, cabor: r.cabor, nomor: r.nomor, medali: r.medali, jenis: r.jenis, atlet: [] });
+    ev.get(k).atlet.push({ nama: r.atlet, nim: r.nim, pt: r.pt });
+  });
+  return [...ev.values()].sort((a, b) => MDL_K.indexOf(a.medali) - MDL_K.indexOf(b.medali) || a.no - b.no);
+}
+const hitungMdl = () => ({ GOLD: 0, SILVER: 0, BRONZE: 0 });
+const urutMdl = (a, b) => b.GOLD - a.GOLD || b.SILVER - a.SILVER || b.BRONZE - a.BRONZE;
+function peringkat(list) { let prev = null, rk = 0; return list.map((x, i) => { const key = x.GOLD + '-' + x.SILVER + '-' + x.BRONZE; if (key !== prev) { rk = i + 1; prev = key; } return Object.assign({ rank: rk }, x); }); }
+function cekDataMedali(ev) {
+  const out = [], tahun = {};
+  ev.forEach(e => { const y = String(e.tanggal).slice(0, 4); tahun[y] = (tahun[y] || 0) + 1; });
+  const thn = Object.keys(tahun).sort((a, b) => tahun[b] - tahun[a])[0];
+  ev.forEach(e => {
+    const n = e.atlet.length, lbl = `No. ${e.no} · ${e.cabor} ${e.nomor} (${MDL[e.medali].l})`;
+    if (String(e.tanggal).slice(0, 4) !== thn) out.push([lbl, `Tanggal ${tgl(e.tanggal)} berbeda tahun dengan data lainnya (${thn}); kemungkinan salah ketik.`]);
+    if (KATA_BEREGU.test(e.nomor) && n < 2) out.push([lbl, `Nomor beregu/berpasangan tetapi hanya ${n} atlet tercatat${e.jenis === 'INDIVIDU' ? ' dan berjenis INDIVIDU' : ''}.`]);
+    if (/relay|estafet/i.test(e.nomor) && n !== 4) out.push([lbl, `Nomor estafet biasanya 4 perenang; tercatat ${n}.`]);
+    if (e.jenis === 'TEAM' && !KATA_BEREGU.test(e.nomor)) out.push([lbl, `Berjenis TEAM (${n} atlet) padahal nama nomornya perorangan; periksa apakah ini dua nomor berbeda.`]);
+    if (e.jenis === 'INDIVIDU' && n > 1) out.push([lbl, `Berjenis INDIVIDU tetapi ${n} atlet.`]);
+  });
+  const ganda = {};
+  ev.forEach(e => { const k = (e.cabor + '|' + e.nomor + '|' + e.medali).toLowerCase(); (ganda[k] = ganda[k] || []).push(e); });
+  Object.values(ganda).filter(g => g.length > 1 && g[0].medali !== 'BRONZE' || g.length > 2).forEach(g => out.push([`${g[0].cabor} ${g[0].nomor}`, `Medali ${MDL[g[0].medali].l} tercatat ${g.length} kali (No. ${g.map(x => x.no).join(', ')}).`]));
+  Object.values(ganda).filter(g => g.length === 2 && g[0].medali === 'BRONZE' && !/silat|karate|taekwondo|kumite|kyorugi|tanding|judo|wushu|boxing|tinju/i.test(g[0].cabor + ' ' + g[0].nomor)).forEach(g => out.push([`${g[0].cabor} ${g[0].nomor}`, `Perunggu tercatat 2 kali (No. ${g.map(x => x.no).join(', ')}); pada cabor non-bela diri biasanya hanya satu perunggu per negara/nomor.`]));
+  const atl = {};
+  ev.forEach(e => e.atlet.forEach(a => { const x = atl[a.nama] = atl[a.nama] || { nim: new Set(), pt: new Set(), g: new Set(), cabor: new Set() }; if (a.nim) x.nim.add(a.nim); x.pt.add(a.pt); x.cabor.add(e.cabor); if (/^men'?s/i.test(e.nomor)) x.g.add('putra'); if (/^women'?s/i.test(e.nomor)) x.g.add('putri'); }));
+  Object.entries(atl).forEach(([nm, x]) => {
+    if (x.nim.size > 1) out.push([nm, `NIM berbeda: ${[...x.nim].join(', ')}.`]);
+    if (x.pt.size > 1) out.push([nm, `Perguruan tinggi berbeda: ${[...x.pt].join(', ')}.`]);
+    if (x.g.size > 1) out.push([nm, `Tercatat di nomor putra dan putri (${[...x.cabor].join(', ')}); kemungkinan nama atlet tertukar.`]);
+  });
+  return out;
+}
+async function vMedali(v) {
+  const d = await call('medali', { ajang: S.q.ajang || '' });
+  const imporBtn = d.bolehImpor ? `<button class="btn pri" id="bImpor">${icon('up')}Impor data (Excel)</button>` : '';
+  if (!d.rows.length) {
+    v.innerHTML = `<div class="card"><div class="bd"><div class="empty">Belum ada data raihan medali.${d.bolehImpor ? ' Impor daftar peraih medali dari file Excel.' : ' Admin/Sekjen dapat mengimpor daftar peraih medali.'}</div><div style="text-align:center;margin-top:12px">${imporBtn}</div></div></div>`;
+    if (d.bolehImpor) $('#bImpor', v).onclick = () => imporMedali(d.ajang);
+    return;
+  }
+  const ev = kelompokMedali(d.rows);
+  const resmi = hitungMdl(); ev.forEach(e => resmi[e.medali]++);
+  const beregu = e => e.atlet.length > 1 || e.jenis === 'TEAM';
+  const indiv = hitungMdl(), tim = hitungMdl(); ev.forEach(e => (beregu(e) ? tim : indiv)[e.medali]++);
+  const sum = o => o.GOLD + o.SILVER + o.BRONZE;
+  const atletMap = {}, ptMap = {}, caborMap = {}, hariMap = {};
+  ev.forEach(e => {
+    const c = caborMap[e.cabor] = caborMap[e.cabor] || Object.assign({ nama: e.cabor }, hitungMdl()); c[e.medali]++;
+    const h = hariMap[e.tanggal] = hariMap[e.tanggal] || Object.assign({ tgl: e.tanggal }, hitungMdl()); h[e.medali]++;
+    e.atlet.forEach(a => {
+      const x = atletMap[a.nama] = atletMap[a.nama] || Object.assign({ nama: a.nama, nim: a.nim, pt: a.pt, cabor: new Set(), nomor: [], tim: 0 }, hitungMdl());
+      x[e.medali]++; x.cabor.add(e.cabor); x.nomor.push(e); if (beregu(e)) x.tim++;
+      const p = ptMap[a.pt] = ptMap[a.pt] || Object.assign({ nama: a.pt, atlet: new Set(), ev: new Set() }, hitungMdl()); p.atlet.add(a.nama);
+      if (!p.ev.has(e)) { p.ev.add(e); p[e.medali]++; }
+    });
+  });
+  const pts = peringkat(Object.values(ptMap).sort((a, b) => urutMdl(a, b) || a.nama.localeCompare(b.nama)));
+  const atlets = peringkat(Object.values(atletMap).sort((a, b) => urutMdl(a, b) || a.nama.localeCompare(b.nama)));
+  const cabors = Object.values(caborMap).sort((a, b) => sum(b) - sum(a) || urutMdl(a, b));
+  const hari = Object.values(hariMap).sort((a, b) => a.tgl.localeCompare(b.tgl));
+  const thnHit = {}; hari.forEach(h => { const y = h.tgl.slice(0, 4); thnHit[y] = (thnHit[y] || 0) + 1; }); const thnU = Object.keys(thnHit).sort((a, b) => thnHit[b] - thnHit[a])[0];
+  const cek = cekDataMedali(ev);
+  const maxC = Math.max(1, ...cabors.map(sum)), maxH = Math.max(1, ...hari.map(sum));
+  const bulat = (m, n) => `<span class="mdl" style="background:${MDL[m].bg};color:${MDL[m].c}" title="${MDL[m].l}">${n}</span>`;
+  const tile = m => `<div class="card kpi"><div class="l"><span>${MDL[m].l}</span><span class="mdl-dot" style="background:${MDL[m].c}"></span></div><div class="v" style="color:${MDL[m].c}">${resmi[m]}</div><div class="s">${indiv[m]} perorangan · ${tim[m]} beregu</div></div>`;
+  const stack = (o, max) => MDL_K.map(m => o[m] ? `<i style="width:${o[m] / max * 100}%;background:${MDL[m].c}" title="${MDL[m].l} ${o[m]}"></i>` : '').join('');
+  v.innerHTML = `<style>
+  .mdl{display:inline-block;min-width:26px;padding:2px 7px;border-radius:999px;font-weight:700;font-size:12px;text-align:center}
+  .mdl-dot{width:14px;height:14px;border-radius:50%;display:inline-block}
+  .mbar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#f1f5f9;flex:1}.mbar i{display:block;height:100%}
+  .mrow{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}.mrow .n{width:130px;flex:none;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow .t{width:34px;text-align:right;font-weight:700}
+  .mcol{display:flex;align-items:flex-end;gap:8px;height:330px;padding-top:8px}.mcol>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
+  .mcol .st{width:100%;max-width:46px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}.mcol .st i{display:block;width:100%}
+  .mcol .x{font-size:11px;color:var(--muted)}.mcol .y{font-size:12px;font-weight:700}
+  .mgrid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-bottom:22px}
+  </style>
+  <div class="toolbar">${d.ajangList.length > 1 ? `<select class="in" id="fAjang">${opt(d.ajangList, d.ajang)}</select>` : `<b>${esc(d.ajang)}</b>`}
+    <span class="small muted">${ev.length} nomor medali · ${atlets.length} atlet · ${pts.length} perguruan tinggi${d.diimpor ? ' · data diimpor ' + esc(d.diimpor.oleh) + ', ' + esc(d.diimpor.tgl) : ''}</span><span class="sp"></span>
+    <button class="btn" id="bCetak">${icon('print')}Cetak</button>${imporBtn}</div>
+  <div class="grid g4" style="margin-bottom:10px">${MDL_K.map(tile).join('')}
+    <div class="card kpi accent"><div class="l"><span>Total medali kontingen</span><span class="kpi-icon green">${icon('medal')}</span></div><div class="v">${sum(resmi)}</div><div class="s">${sum(indiv)} perorangan · ${sum(tim)} beregu</div></div></div>
+  <p class="small muted" style="margin:0 0 20px">Medali dihitung <b>per nomor pertandingan</b>: medali perorangan = 1, medali beregu = 1 (bukan per anggota tim). Setiap anggota tim tetap tercatat meraih medali tersebut pada profil atletnya.</p>
+  ${cek.length ? `<div class="card" style="margin-bottom:22px;border-left:4px solid var(--warn,#d97706)"><div class="hd"><h3>Pemeriksaan data</h3><span class="chip warn">${cek.length} perlu dicek</span></div><div class="bd" style="padding:6px 16px">
+    <table class="t no-rsp"><tbody>${cek.map(c => `<tr><td style="width:38%"><b>${esc(c[0])}</b></td><td>${esc(c[1])}</td></tr>`).join('')}</tbody></table>
+    <p class="small muted">Perbaiki di file sumber lalu impor ulang; impor mengganti seluruh data ajang ini.</p></div></div>` : `<div class="notice" style="margin-bottom:22px">Pemeriksaan data: tidak ditemukan ketidaksesuaian.</div>`}
+  <div class="mgrid">
+    <div class="card"><div class="hd"><h3>Medali per cabang olahraga</h3><div class="legend">${MDL_K.map(m => `<span><i style="background:${MDL[m].c}"></i>${MDL[m].l}</span>`).join('')}</div></div><div class="bd">
+      ${cabors.map(c => `<div class="mrow"><span class="n" title="${esc(c.nama)}">${esc(c.nama)}</span><div class="mbar">${stack(c, maxC)}</div><span class="t">${sum(c)}</span></div>`).join('')}
+    </div></div>
+    <div class="card"><div class="hd"><h3>Perolehan per hari</h3><span class="small muted">per nomor</span></div><div class="bd">
+      <div class="mcol">${hari.map(h => `<div title="${tgl(h.tgl)}: ${h.GOLD} emas, ${h.SILVER} perak, ${h.BRONZE} perunggu"><span class="y">${sum(h)}</span><div class="st" style="height:${sum(h) / maxH * 270}px">${MDL_K.map(m => h[m] ? `<i style="height:${h[m] / sum(h) * 100}%;background:${MDL[m].c}"></i>` : '').join('')}</div><span class="x">${String(h.tgl).slice(0, 4) === thnU ? tgl(h.tgl).replace(/ \d{4}$/, '') : tgl(h.tgl)}</span></div>`).join('')}</div>
+    </div></div>
+  </div>
+  <div class="card" style="margin-bottom:22px"><div class="hd"><h3>Raihan per perguruan tinggi</h3><input class="in" id="qPt" placeholder="Cari perguruan tinggi" style="max-width:240px"></div>
+    <div class="tbl-wrap"><table class="t" id="tPt"><thead><tr><th style="width:56px">Peringkat</th><th>Perguruan tinggi</th><th class="num">Atlet</th><th class="num">Emas</th><th class="num">Perak</th><th class="num">Perunggu</th><th class="num">Total</th></tr></thead>
+    <tbody>${pts.map(p => `<tr data-pt="${esc(p.nama.toLowerCase())}" class="click" data-ptn="${esc(p.nama)}"><td>${p.rank}</td><td><b>${esc(p.nama)}</b></td><td class="num">${p.atlet.size}</td><td class="num">${bulat('GOLD', p.GOLD)}</td><td class="num">${bulat('SILVER', p.SILVER)}</td><td class="num">${bulat('BRONZE', p.BRONZE)}</td><td class="num"><b>${sum(p)}</b></td></tr>`).join('')}
+    </tbody></table></div><p class="small muted" style="padding:8px 16px">Perguruan tinggi dihitung 1 per nomor yang diraih atletnya. Medali beregu yang anggotanya berasal dari beberapa perguruan tinggi dihitung untuk masing-masing perguruan tinggi tersebut, sehingga jumlah per perguruan tinggi (${sum(pts.reduce((a, p) => (MDL_K.forEach(m => a[m] += p[m]), a), hitungMdl()))}) dapat melebihi perolehan kontingen (${sum(resmi)}).</p></div>
+  <div class="card" style="margin-bottom:22px"><div class="hd"><h3>Atlet peraih medali</h3><input class="in" id="qAt" placeholder="Cari atlet / PT / cabor" style="max-width:240px"></div>
+    <div class="tbl-wrap"><table class="t" id="tAt"><thead><tr><th style="width:56px">#</th><th>Atlet</th><th>Perguruan tinggi</th><th>Cabor</th><th class="num">Emas</th><th class="num">Perak</th><th class="num">Perunggu</th><th class="num">Total</th></tr></thead>
+    <tbody>${atlets.map(a => `<tr class="click" data-at="${esc(a.nama)}" data-q="${esc((a.nama + ' ' + a.pt + ' ' + [...a.cabor].join(' ')).toLowerCase())}"><td>${a.rank}</td><td><b>${esc(a.nama)}</b>${a.nim ? `<div class="small muted mono">${esc(a.nim)}</div>` : ''}</td><td>${esc(a.pt)}</td><td>${esc([...a.cabor].join(', '))}</td><td class="num">${a.GOLD || ''}</td><td class="num">${a.SILVER || ''}</td><td class="num">${a.BRONZE || ''}</td><td class="num"><b>${sum(a)}</b>${a.tim ? `<div class="small muted">${a.tim} beregu</div>` : ''}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="padding:8px 16px">Profil atlet mencatat semua medali yang diraih, termasuk medali beregu.</p></div>
+  <div class="card"><div class="hd"><h3>Daftar medali per nomor</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><select class="in" id="fCabor">${opt(cabors.map(c => c.nama).sort(), '', 'Semua cabor')}</select><select class="in" id="fMdl">${opt(MDL_K.map(m => ({ v: m, l: MDL[m].l })), '', 'Semua medali')}</select></div></div>
+    <div class="tbl-wrap"><table class="t" id="tEv"><thead><tr><th>No</th><th>Tanggal</th><th>Cabor</th><th>Nomor</th><th>Medali</th><th>Atlet</th></tr></thead>
+    <tbody>${ev.map(e => `<tr data-c="${esc(e.cabor)}" data-m="${e.medali}"><td>${e.no}</td><td>${tgl(e.tanggal)}</td><td>${esc(e.cabor)}</td><td>${esc(e.nomor)}${e.atlet.length > 1 ? ` <span class="chip">${e.atlet.length} atlet</span>` : ''}</td><td>${bulat(e.medali, MDL[e.medali].l)}</td><td>${e.atlet.map(a => esc(a.nama) + ' <span class="small muted">(' + esc(a.pt) + ')</span>').join('<br>')}</td></tr>`).join('')}</tbody></table></div></div>`;
+  if ($('#fAjang', v)) $('#fAjang', v).onchange = e => go('medali', { ajang: e.target.value });
+  if ($('#bImpor', v)) $('#bImpor', v).onclick = () => imporMedali(d.ajang);
+  $('#bCetak', v).onclick = () => printDoc(docMedali(d.ajang, ev, resmi, indiv, tim, pts));
+  const saring = (inp, sel, attr) => { $(inp, v).oninput = e => { const q = e.target.value.trim().toLowerCase(); $$(sel, v).forEach(t => t.style.display = !q || t.dataset[attr].indexOf(q) >= 0 ? '' : 'none'); }; };
+  saring('#qPt', '#tPt tr[data-pt]', 'pt'); saring('#qAt', '#tAt tr[data-at]', 'q');
+  const fEv = () => { const c = $('#fCabor', v).value, m = $('#fMdl', v).value; $$('#tEv tbody tr', v).forEach(t => t.style.display = (!c || t.dataset.c === c) && (!m || t.dataset.m === m) ? '' : 'none'); };
+  $('#fCabor', v).onchange = fEv; $('#fMdl', v).onchange = fEv;
+  const daftar = (list, nmAt) => `<table class="t no-rsp"><thead><tr><th>Tanggal</th><th>Cabor · nomor</th><th>Medali</th></tr></thead><tbody>${list.map(e => `<tr><td>${tgl(e.tanggal)}</td><td>${esc(e.cabor)} · ${esc(e.nomor)}${beregu(e) ? `<div class="small muted">Beregu, bersama ${e.atlet.length - 1} atlet: ${e.atlet.filter(x => x.nama !== nmAt).map(x => esc(x.nama)).join(', ')}</div>` : '<div class="small muted">Perorangan</div>'}</td><td>${bulat(e.medali, MDL[e.medali].l)}</td></tr>`).join('')}</tbody></table>`;
+  $$('#tAt tr[data-at]', v).forEach(t => t.onclick = () => { const a = atletMap[t.dataset.at]; modal(a.nama, `<p class="small muted">${esc(a.pt)}${a.nim ? ' · NIM ' + esc(a.nim) : ''} · ${a.GOLD} emas, ${a.SILVER} perak, ${a.BRONZE} perunggu${a.tim ? ' (' + a.tim + ' beregu)' : ''}</p>` + daftar(a.nomor, a.nama), [{ label: 'Tutup' }], true); });
+  $$('#tPt tr[data-ptn]', v).forEach(t => t.onclick = () => { const nm = t.dataset.ptn; const list = ev.filter(e => e.atlet.some(a => a.pt === nm)); modal(nm, `<p class="small muted">${ptMap[nm].atlet.size} atlet · ${list.length} nomor medali</p>` + `<table class="t no-rsp"><thead><tr><th>Cabor · nomor</th><th>Atlet</th><th>Medali</th></tr></thead><tbody>${list.map(e => `<tr><td>${esc(e.cabor)} · ${esc(e.nomor)}</td><td>${e.atlet.filter(a => a.pt === nm).map(a => esc(a.nama)).join('<br>')}</td><td>${bulat(e.medali, MDL[e.medali].l)}</td></tr>`).join('')}</tbody></table>`, [{ label: 'Tutup' }], true); });
+}
+function docMedali(ajang, ev, resmi, indiv, tim, pts) {
+  const set = S.boot.pengaturan, C = 'text-align:center';
+  return kop(set) + `<h2>Raihan Medali Kontingen Indonesia</h2><div class="subt">${esc(ajang)} · ${resmi.GOLD} emas, ${resmi.SILVER} perak, ${resmi.BRONZE} perunggu (total ${resmi.GOLD + resmi.SILVER + resmi.BRONZE} medali; ${indiv.GOLD + indiv.SILVER + indiv.BRONZE} perorangan, ${tim.GOLD + tim.SILVER + tim.BRONZE} beregu). Medali beregu dihitung 1.</div>
+  <h3>A. Raihan per perguruan tinggi (1 per nomor; medali beregu lintas perguruan tinggi dihitung untuk tiap perguruan tinggi)</h3>
+  <table class="p"><thead><tr><th>Peringkat</th><th>Perguruan tinggi</th><th>Emas</th><th>Perak</th><th>Perunggu</th><th>Total</th></tr></thead><tbody>
+  ${pts.map(p => tr([{ v: p.rank, st: C }, esc(p.nama), { v: p.GOLD, st: C }, { v: p.SILVER, st: C }, { v: p.BRONZE, st: C }, { v: p.GOLD + p.SILVER + p.BRONZE, st: C }])).join('')}
+  </tbody></table>
+  <h3>B. Daftar medali per nomor pertandingan</h3>
+  <table class="p"><thead><tr><th>No</th><th>Tanggal</th><th>Cabor</th><th>Nomor</th><th>Medali</th><th>Atlet (perguruan tinggi)</th></tr></thead><tbody>
+  ${ev.map(e => tr([{ v: e.no, st: C }, tglP(e.tanggal), esc(e.cabor), esc(e.nomor) + (e.atlet.length > 1 || e.jenis === 'TEAM' ? ' <i>(beregu)</i>' : ''), MDL[e.medali].l, e.atlet.map(a => esc(a.nama) + ' (' + esc(a.pt) + ')').join('<br>')])).join('')}
+  </tbody></table>` + ttdTahunan(set, today());
+}
+async function imporMedali(ajangLama) {
+  modal('Impor data peraih medali', `<div class="fg">
+    ${field('Nama ajang', `<input class="in" name="ajang" value="${esc(ajangLama || 'AUG Kuala Lumpur 2026')}">`, 'full', 'Data ajang dengan nama yang sama akan diganti seluruhnya.')}
+    ${field('File Excel daftar peraih medali', '<input class="in" type="file" name="f" accept=".xlsx,.xls">', 'full', 'Kolom: NO, DATE, SPORTS, EVENTS, ATHLETE, NIM, UNIVERSITY, MEDALS, COUNT, EV. Baris tanpa NO dianggap anggota tim pada nomor di atasnya.')}
+  </div><div id="impPrev" class="small" style="margin-top:10px"></div>`, [{ label: 'Batal' }, { label: 'Impor', cls: 'pri', fn: async b => {
+    const f = $('input[name=f]', b).files[0]; if (!f) throw new Error('Pilih file Excel.');
+    const rows = await bacaXlsxMedali(f);
+    const r = await call('imporMedali', { ajang: $('input[name=ajang]', b).value, rows });
+    toast(`${r.baris} baris data medali diimpor${r.diganti ? ' (mengganti ' + r.diganti + ' baris lama)' : ''}.`); go('medali', { ajang: r.ajang });
+  } }]);
+}
+async function bacaXlsxMedali(file) {
+  const X = await muatXlsx();
+  const wb = X.read(await file.arrayBuffer(), { type: 'array', cellDates: true });
+  const aoa = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+  const hi = aoa.findIndex(r => r && r.some(c => String(c || '').trim().toUpperCase() === 'ATHLETE'));
+  if (hi < 0) throw new Error('Kolom ATHLETE tidak ditemukan pada sheet pertama.');
+  const H = aoa[hi].map(c => String(c || '').trim().toUpperCase());
+  const ix = k => H.indexOf(k), need = ['NO', 'DATE', 'SPORTS', 'EVENTS', 'ATHLETE', 'UNIVERSITY', 'MEDALS'];
+  const kurang = need.filter(k => ix(k) < 0); if (kurang.length) throw new Error('Kolom tidak ditemukan: ' + kurang.join(', '));
+  const isoD = v => { if (v instanceof Date) { const t = new Date(v.getTime() - v.getTimezoneOffset() * 6e4); return t.toISOString().slice(0, 10); } const s = String(v || '').trim(); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : ''; };
+  const out = []; let cur = null;
+  for (let i = hi + 1; i < aoa.length; i++) {
+    const r = aoa[i] || [], g = k => ix(k) >= 0 ? r[ix(k)] : null;
+    if (!g('ATHLETE') || !g('MEDALS')) continue;
+    if (g('NO') !== null && g('NO') !== '') cur = { no: Number(g('NO')) || 0 };
+    if (!cur) throw new Error('Baris ' + (i + 1) + ': belum ada nomor urut (NO) di atasnya.');
+    out.push({ no: cur.no, tanggal: isoD(g('DATE')), cabor: g('SPORTS'), nomor: String(g('EVENTS') || '').trim(), medali: g('MEDALS'), jenis: g('EV') || '', atlet: g('ATHLETE'), nim: g('NIM') == null ? '' : String(g('NIM')), pt: String(g('UNIVERSITY') || '').trim() });
+  }
+  if (!out.length) throw new Error('Tidak ada baris peraih medali yang terbaca.');
+  return out;
+}
+
 async function vTemuan(v) {
   const st = S.q.status || '';
   const rows = await call('listTemuan', { status: st });
