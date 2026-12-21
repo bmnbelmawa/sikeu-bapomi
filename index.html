@@ -3879,14 +3879,14 @@ async function vMedali(v) {
   const maxC = Math.max(1, ...cabors.map(sum)), maxH = Math.max(1, ...hari.map(sum));
   const bulat = (m, n) => `<span class="mdl" style="background:${MDL[m].bg};color:${MDL[m].c}" title="${MDL[m].l}">${n}</span>`;
   const tile = m => `<div class="card kpi"><div class="l"><span>${MDL[m].l}</span><span class="mdl-dot" style="background:${MDL[m].c}"></span></div><div class="v" style="color:${MDL[m].c}">${resmi[m]}</div><div class="s">${indiv[m]} perorangan · ${tim[m]} beregu</div></div>`;
-  const stack = (o, max) => MDL_K.map(m => o[m] ? `<i style="width:${o[m] / max * 100}%;background:${MDL[m].c}" title="${MDL[m].l} ${o[m]}"></i>` : '').join('');
+  const stack = (o, max) => MDL_K.map(m => o[m] ? `<i style="width:${o[m] / max * 100}%;background:${MDL[m].c}" title="${MDL[m].l} ${o[m]}">${o[m]}</i>` : '').join('');
   v.innerHTML = `<style>
   .mdl{display:inline-block;min-width:26px;padding:2px 7px;border-radius:999px;font-weight:700;font-size:12px;text-align:center}
   .mdl-dot{width:14px;height:14px;border-radius:50%;display:inline-block}
-  .mbar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#f1f5f9;flex:1}.mbar i{display:block;height:100%}
+  .mbar{display:flex;height:18px;border-radius:9px;overflow:hidden;background:#f1f5f9;flex:1}.mbar i{display:block;height:100%;color:#fff;font-style:normal;font-size:11px;font-weight:700;line-height:18px;text-align:center;overflow:hidden;white-space:nowrap}
   .mrow{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}@media(max-width:600px){.mrow .n{width:110px!important}}.mrow .n{width:130px;flex:none;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow .t{width:34px;text-align:right;font-weight:700}
   .mcol{display:flex;align-items:flex-end;gap:8px;height:330px;padding-top:8px}.mcol>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
-  .mcol .st{width:100%;max-width:46px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}.mcol .st i{display:block;width:100%}
+  .mcol .st{width:100%;max-width:46px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}.mcol .st i{display:flex;align-items:center;justify-content:center;width:100%;color:#fff;font-style:normal;font-size:11px;font-weight:700;overflow:hidden}
   .mcol .x{font-size:11px;color:var(--muted)}.mcol .y{font-size:12px;font-weight:700}
   .mgrid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));margin-bottom:22px}
   </style>
@@ -3908,7 +3908,7 @@ async function vMedali(v) {
       ${cabors.map(c => `<div class="mrow"><span class="n" title="${esc(c.nama)}">${esc(c.nama)}</span><div class="mbar">${stack(c, maxC)}</div><span class="t">${sum(c)}</span></div>`).join('')}
     </div></div>
     <div class="card"><div class="hd"><h3>Perolehan per hari</h3><span class="small muted">per nomor</span></div><div class="bd">
-      <div class="mcol">${hari.map(h => `<div title="${tgl(h.tgl)}: ${h.GOLD} emas, ${h.SILVER} perak, ${h.BRONZE} perunggu"><span class="y">${sum(h)}</span><div class="st" style="height:${sum(h) / maxH * 270}px">${MDL_K.map(m => h[m] ? `<i style="height:${h[m] / sum(h) * 100}%;background:${MDL[m].c}"></i>` : '').join('')}</div><span class="x">${String(h.tgl).slice(0, 4) === thnU ? tgl(h.tgl).replace(/ \d{4}$/, '') : tgl(h.tgl)}</span></div>`).join('')}</div>
+      <div class="mcol">${hari.map(h => `<div title="${tgl(h.tgl)}: ${h.GOLD} emas, ${h.SILVER} perak, ${h.BRONZE} perunggu"><span class="y">${sum(h)}</span><div class="st" style="height:${sum(h) / maxH * 270}px">${MDL_K.map(m => h[m] ? `<i style="height:${h[m] / sum(h) * 100}%;background:${MDL[m].c}" title="${MDL[m].l} ${h[m]}">${h[m]}</i>` : '').join('')}</div><span class="x">${String(h.tgl).slice(0, 4) === thnU ? tgl(h.tgl).replace(/ \d{4}$/, '') : tgl(h.tgl)}</span></div>`).join('')}</div>
     </div></div>
   </div>
   <div class="card" style="margin-bottom:22px"><div class="hd"><h3>15 perguruan tinggi teratas</h3><div class="legend">${MDL_K.map(m => `<span><i style="background:${MDL[m].c}"></i>${MDL[m].l}</span>`).join('')}</div></div><div class="bd">${barH(topPt, 'nama', maxPt, 15)}<p class="small muted" style="margin:8px 0 0">Dihitung per atlet; diurutkan menurut emas, perak, lalu perunggu.</p></div></div>
