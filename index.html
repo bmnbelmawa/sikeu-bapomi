@@ -3855,6 +3855,27 @@ async function vMedali(v) {
   const hari = Object.values(hariMap).sort((a, b) => a.tgl.localeCompare(b.tgl));
   const thnHit = {}; hari.forEach(h => { const y = h.tgl.slice(0, 4); thnHit[y] = (thnHit[y] || 0) + 1; }); const thnU = Object.keys(thnHit).sort((a, b) => thnHit[b] - thnHit[a])[0];
   const cek = cekDataMedali(ev);
+
+  const donut = () => {
+    const tot = Math.max(1, sum(resmi)), r = 62, C = 2 * Math.PI * r; let off = 0;
+    const arcs = MDL_K.map(m => { const len = resmi[m] / tot * C; const el = `<circle r="${r}" cx="90" cy="90" fill="none" stroke="${MDL[m].c}" stroke-width="26" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 90 90)"><title>${MDL[m].l}: ${resmi[m]}</title></circle>`; off += len; return el; }).join('');
+    return `<div style="display:flex;align-items:center;gap:22px;flex-wrap:wrap;justify-content:center"><svg viewBox="0 0 180 180" width="180" height="180" role="img" aria-label="Komposisi medali">${arcs}<text x="90" y="86" text-anchor="middle" font-size="30" font-weight="700" fill="currentColor">${sum(resmi)}</text><text x="90" y="108" text-anchor="middle" font-size="12" fill="#64748b">medali</text></svg>
+      <div style="display:grid;gap:10px;min-width:170px">${MDL_K.map(m => `<div style="display:flex;align-items:center;gap:10px"><span class="mdl-dot" style="background:${MDL[m].c}"></span><div><b>${MDL[m].l} ${resmi[m]}</b> <span class="small muted">(${Math.round(resmi[m] / Math.max(1, sum(resmi)) * 100)}%)</span><div class="small muted">${indiv[m]} perorangan · ${tim[m]} beregu</div></div></div>`).join('')}</div></div>`;
+  };
+  const kumulatif = () => {
+    if (hari.length < 2) return '<div class="empty">Data kurang dari dua hari.</div>';
+    const W = 520, H = 240, L = 34, B = 26, T = 28, Rr = 12; let ct = 0, cg = 0;
+    const pts = hari.map(h => { ct += sum(h); cg += h.GOLD; return { tgl: h.tgl, t: ct, g: cg }; });
+    const max = Math.max(1, ...pts.map(x => x.t)), xs = i => L + i * (W - L - Rr) / (pts.length - 1), ys = v => H - B - v / max * (H - B - T);
+    const line = (k, c) => `<polyline fill="none" stroke="${c}" stroke-width="3" stroke-linejoin="round" points="${pts.map((x, i) => xs(i) + ',' + ys(x[k])).join(' ')}"/>` + pts.map((x, i) => `<circle cx="${xs(i)}" cy="${ys(x[k])}" r="4" fill="${c}"><title>${tgl(x.tgl)}: ${x[k]}</title></circle>`).join('');
+    const grid = [0, .25, .5, .75, 1].map(f => { const v = Math.round(max * f); return `<line x1="${L}" x2="${W - Rr}" y1="${ys(v)}" y2="${ys(v)}" stroke="#e2e8f0"/><text x="${L - 6}" y="${ys(v) + 4}" text-anchor="end" font-size="10" fill="#94a3b8">${v}</text>`; }).join('');
+    const lbl = pts.map((x, i) => `<text x="${xs(i)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#64748b">${x.tgl.slice(8)}/${x.tgl.slice(5, 7)}</text>`).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Akumulasi perolehan medali">${grid}${lbl}${line('t', '#0f766e')}${line('g', MDL.GOLD.c)}<text x="${xs(pts.length - 1)}" y="${ys(pts[pts.length - 1].t) - 10}" text-anchor="end" font-size="12" font-weight="700" fill="#0f766e">${pts[pts.length - 1].t} total</text><text x="${xs(pts.length - 1)}" y="${ys(pts[pts.length - 1].g) - 10}" text-anchor="end" font-size="12" font-weight="700" fill="${MDL.GOLD.c}">${pts[pts.length - 1].g} emas</text></svg>`;
+  };
+  const barH = (list, nm, max, n) => list.slice(0, n).map(x => `<div class="mrow"><span class="n" style="width:300px" title="${esc(x[nm])}">${esc(x[nm])}</span><div class="mbar">${stack(x, max)}</div><span class="t">${sum(x)}</span></div>`).join('');
+  const topPt = pts.slice(0, 15), maxPt = Math.max(1, ...topPt.map(sum));
+  const topAt = atlets.slice().sort((a, b) => urutMdl(a, b) || sum(b) - sum(a)).slice(0, 10), maxAt = Math.max(1, ...topAt.map(sum));
+
   const maxC = Math.max(1, ...cabors.map(sum)), maxH = Math.max(1, ...hari.map(sum));
   const bulat = (m, n) => `<span class="mdl" style="background:${MDL[m].bg};color:${MDL[m].c}" title="${MDL[m].l}">${n}</span>`;
   const tile = m => `<div class="card kpi"><div class="l"><span>${MDL[m].l}</span><span class="mdl-dot" style="background:${MDL[m].c}"></span></div><div class="v" style="color:${MDL[m].c}">${resmi[m]}</div><div class="s">${indiv[m]} perorangan · ${tim[m]} beregu</div></div>`;
@@ -3863,7 +3884,7 @@ async function vMedali(v) {
   .mdl{display:inline-block;min-width:26px;padding:2px 7px;border-radius:999px;font-weight:700;font-size:12px;text-align:center}
   .mdl-dot{width:14px;height:14px;border-radius:50%;display:inline-block}
   .mbar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:#f1f5f9;flex:1}.mbar i{display:block;height:100%}
-  .mrow{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}.mrow .n{width:130px;flex:none;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow .t{width:34px;text-align:right;font-weight:700}
+  .mrow{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:13px}@media(max-width:600px){.mrow .n{width:110px!important}}.mrow .n{width:130px;flex:none;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow .t{width:34px;text-align:right;font-weight:700}
   .mcol{display:flex;align-items:flex-end;gap:8px;height:330px;padding-top:8px}.mcol>div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end}
   .mcol .st{width:100%;max-width:46px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}.mcol .st i{display:block;width:100%}
   .mcol .x{font-size:11px;color:var(--muted)}.mcol .y{font-size:12px;font-weight:700}
@@ -3879,6 +3900,10 @@ async function vMedali(v) {
     <table class="t no-rsp"><tbody>${cek.map(c => `<tr><td style="width:38%"><b>${esc(c[0])}</b></td><td>${esc(c[1])}</td></tr>`).join('')}</tbody></table>
     <p class="small muted">Perbaiki di file sumber lalu impor ulang; impor mengganti seluruh data ajang ini.</p></div></div>` : `<div class="notice" style="margin-bottom:22px">Pemeriksaan data: tidak ditemukan ketidaksesuaian.</div>`}
   <div class="mgrid">
+    <div class="card"><div class="hd"><h3>Komposisi medali kontingen</h3><span class="small muted">per nomor</span></div><div class="bd">${donut()}</div></div>
+    <div class="card"><div class="hd"><h3>Akumulasi perolehan</h3><div class="legend"><span><i style="background:#0f766e"></i>Total</span><span><i style="background:${MDL.GOLD.c}"></i>Emas</span></div></div><div class="bd">${kumulatif()}</div></div>
+  </div>
+  <div class="mgrid">
     <div class="card"><div class="hd"><h3>Medali per cabang olahraga</h3><div class="legend">${MDL_K.map(m => `<span><i style="background:${MDL[m].c}"></i>${MDL[m].l}</span>`).join('')}</div></div><div class="bd">
       ${cabors.map(c => `<div class="mrow"><span class="n" title="${esc(c.nama)}">${esc(c.nama)}</span><div class="mbar">${stack(c, maxC)}</div><span class="t">${sum(c)}</span></div>`).join('')}
     </div></div>
@@ -3886,10 +3911,12 @@ async function vMedali(v) {
       <div class="mcol">${hari.map(h => `<div title="${tgl(h.tgl)}: ${h.GOLD} emas, ${h.SILVER} perak, ${h.BRONZE} perunggu"><span class="y">${sum(h)}</span><div class="st" style="height:${sum(h) / maxH * 270}px">${MDL_K.map(m => h[m] ? `<i style="height:${h[m] / sum(h) * 100}%;background:${MDL[m].c}"></i>` : '').join('')}</div><span class="x">${String(h.tgl).slice(0, 4) === thnU ? tgl(h.tgl).replace(/ \d{4}$/, '') : tgl(h.tgl)}</span></div>`).join('')}</div>
     </div></div>
   </div>
+  <div class="card" style="margin-bottom:22px"><div class="hd"><h3>15 perguruan tinggi teratas</h3><div class="legend">${MDL_K.map(m => `<span><i style="background:${MDL[m].c}"></i>${MDL[m].l}</span>`).join('')}</div></div><div class="bd">${barH(topPt, 'nama', maxPt, 15)}<p class="small muted" style="margin:8px 0 0">Dihitung per atlet; diurutkan menurut emas, perak, lalu perunggu.</p></div></div>
   <div class="card" style="margin-bottom:22px"><div class="hd"><h3>Raihan per perguruan tinggi</h3><input class="in" id="qPt" placeholder="Cari perguruan tinggi" style="max-width:240px"></div>
     <div class="tbl-wrap"><table class="t" id="tPt"><thead><tr><th style="width:56px">Peringkat</th><th>Perguruan tinggi</th><th class="num">Atlet</th><th class="num">Emas</th><th class="num">Perak</th><th class="num">Perunggu</th><th class="num">Total</th></tr></thead>
     <tbody>${pts.map(p => `<tr data-pt="${esc(p.nama.toLowerCase())}" class="click" data-ptn="${esc(p.nama)}"><td>${p.rank}</td><td><b>${esc(p.nama)}</b></td><td class="num">${p.atlet.size}</td><td class="num">${bulat('GOLD', p.GOLD)}</td><td class="num">${bulat('SILVER', p.SILVER)}</td><td class="num">${bulat('BRONZE', p.BRONZE)}</td><td class="num"><b>${sum(p)}</b></td></tr>`).join('')}
     <tr style="background:#f8fafc;font-weight:700"><td></td><td>Total</td><td class="num">${atlets.length}</td><td class="num">${ptTot.GOLD}</td><td class="num">${ptTot.SILVER}</td><td class="num">${ptTot.BRONZE}</td><td class="num">${sum(ptTot)}</td></tr></tbody></table></div><p class="small muted" style="padding:8px 16px">Raihan perguruan tinggi dihitung <b>per atlet</b>: medali beregu dihitung untuk setiap anggota tim dari perguruan tinggi tersebut. Karena itu jumlah seluruh perguruan tinggi (${sum(ptTot)}) lebih besar dari perolehan kontingen per nomor (${sum(resmi)}).</p></div>
+  <div class="card" style="margin-bottom:22px"><div class="hd"><h3>10 atlet teratas</h3><div class="legend">${MDL_K.map(m => `<span><i style="background:${MDL[m].c}"></i>${MDL[m].l}</span>`).join('')}</div></div><div class="bd">${barH(topAt, 'nama', maxAt, 10)}<p class="small muted" style="margin:8px 0 0">Termasuk medali beregu yang diraih atlet.</p></div></div>
   <div class="card" style="margin-bottom:22px"><div class="hd"><h3>Atlet peraih medali</h3><input class="in" id="qAt" placeholder="Cari atlet / PT / cabor" style="max-width:240px"></div>
     <div class="tbl-wrap"><table class="t" id="tAt"><thead><tr><th style="width:56px">#</th><th>Atlet</th><th>Perguruan tinggi</th><th>Cabor</th><th class="num">Emas</th><th class="num">Perak</th><th class="num">Perunggu</th><th class="num">Total</th></tr></thead>
     <tbody>${atlets.map(a => `<tr class="click" data-at="${esc(a.nama)}" data-q="${esc((a.nama + ' ' + a.pt + ' ' + [...a.cabor].join(' ')).toLowerCase())}"><td>${a.rank}</td><td><b>${esc(a.nama)}</b>${a.nim ? `<div class="small muted mono">${esc(a.nim)}</div>` : ''}</td><td>${esc(a.pt)}</td><td>${esc([...a.cabor].join(', '))}</td><td class="num">${a.GOLD || ''}</td><td class="num">${a.SILVER || ''}</td><td class="num">${a.BRONZE || ''}</td><td class="num"><b>${sum(a)}</b>${a.tim ? `<div class="small muted">${a.tim} beregu</div>` : ''}</td></tr>`).join('')}</tbody></table></div><p class="small muted" style="padding:8px 16px">Profil atlet mencatat semua medali yang diraih, termasuk medali beregu.</p></div>
