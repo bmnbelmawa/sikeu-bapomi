@@ -1782,7 +1782,7 @@ function ttdPjd(r, set, tgl, nilai, penerima) {
   return `<div class="ttd" style="margin-top:14px">
     ${blkTtd('Setuju dibayar,<br>' + esc(sek.role), sek.nama, '', sek.email)}
     ${blkTtd('Lunas dibayar,<br>Bendahara', bnd ? userNama(bnd) : set.NAMA_BENDAHARA, '', bnd)}
-    ${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + (tgl ? tglP(tgl) : '..........................') + '<br>Yang menerima,', penerima, '', '', nilai > 5000000 ? '<div class="meterai">meterai<br>Rp10.000</div>' : '<div class="sp"></div>')}
+    ${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + (tgl ? tglP(tgl) : '..........................') + '<br>Yang menerima,', penerima, '', '', '<div class="sp"></div>')}
   </div>`;
 }
 function kuitansiPjd(r, d, a, i, set) {
@@ -2342,9 +2342,8 @@ function docBKK(t, pg) {
   <div class="ttd" style="margin-top:28px">
     ${blk(pg ? 'Setuju dibayar,' : 'Mengetahui,', setuju.role, setuju.nama, '', setuju.email)}
     ${blk('Dibayar oleh,', 'Bendahara', userNama(t.dicatat_oleh) || set.NAMA_BENDAHARA, '', t.dicatat_oleh)}
-    ${blk(esc(set.KOTA || 'Jakarta') + ', ' + tglP(t.tanggal), um ? 'Penerima uang muka' : 'Penerima', t.pihak || (pg && (pg.penerima || userNama(pg.pengusul))), bruto > 5000000 ? '<div class="meterai">meterai<br>Rp10.000</div>' : '<div class="sp"></div>')}
+    ${blk(esc(set.KOTA || 'Jakarta') + ', ' + tglP(t.tanggal), um ? 'Penerima uang muka' : 'Penerima', t.pihak || (pg && (pg.penerima || userNama(pg.pengusul))), '<div class="sp"></div>')}
   </div>
-  ${qrBlok((pg && pg.tautan && pg.tautan.bkk && pg.tautan.bkk[t.no_bukti]) || t.tautan)}
   <p style="font-size:8.5pt;margin-top:20px">Dicetak dari SIKEU ${esc(S.boot.app.VERSI)}${t.status === 'BATAL' ? ' · TRANSAKSI INI TELAH DIBATALKAN: ' + esc(t.batal_alasan) : ''}. Lembar 1 untuk penerima, lembar 2 arsip Bendahara; unggah salinan bertanda tangan sebagai bukti transaksi.</p></div>`;
 }
 function docKuitansi(t) {
@@ -4145,7 +4144,6 @@ function docSPP(r) {
     <div data-ttd="${esc(r.verif_oleh || '')}">Diverifikasi,<br>Bendahara<div class="sp"></div><b><u>${esc(r.verif_oleh ? userNama(r.verif_oleh) : '(..............................)')}</u></b><br><small>${r.verif_tgl ? tglP(r.verif_tgl) : ''}</small></div>
     <div data-ttd="${esc(r.setuju_oleh || '')}">Disetujui,<br>${r.setuju_oleh ? esc((S.boot.users.find(u => u.email === r.setuju_oleh) || {}).jabatan || 'Sekretaris Jenderal') : 'Sekretaris Jenderal'}<div class="sp"></div><b><u>${esc(r.setuju_oleh ? userNama(r.setuju_oleh) : (S.boot.pengaturan.NAMA_SEKJEN || '(..............................)'))}</u></b><br><small>${r.setuju_tgl ? tglP(r.setuju_tgl) : ''}</small></div>
   </div>
-  ${qrBlok(r.tautan && r.tautan.spp)}
   <p style="font-size:8.5pt;margin-top:24px">Dicetak dari SIKEU BAPOMI. Status: ${esc(r.status)}. Persetujuan tercatat secara elektronik pada riwayat pengajuan.</p>`;
 }
 
