@@ -1316,7 +1316,7 @@ async function vBeranda(v) {
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><b style="flex:1;min-width:200px;font-size:14px">${esc(k.nama)}</b>${chip(k.status)} <span class="chip ${k.status_rab === 'DISETUJUI' ? 'ok' : ''}">RAB ${esc(k.status_rab)}</span></div>
           <div class="small muted" style="margin-bottom:8px">${esc(k.kode)} · Nilai bantuan ${rp(k.nilai_bantuan)} · Pagu RAB ${rp(k.pagu)}${k.batas_lpj ? ' · Batas LPJ ' + tgl(k.batas_lpj) : ''}</div>
           <div class="bar"><i style="width:${p}%"></i></div>
-          <div class="small" style="display:flex;justify-content:space-between;margin-top:5px;flex-wrap:wrap;gap:6px;font-weight:600"><span>Terealisasi ${rp(k.realisasi)} · diterima ${rp(k.diterima)} · sisa dana ${rp(k.saldo)}</span><span style="color:var(--navy)">${p.toFixed(1)}%</span></div>
+          <div class="small" style="display:flex;justify-content:space-between;margin-top:5px;flex-wrap:wrap;gap:6px;font-weight:600"><span>Terealisasi ${rp(k.realisasi)}${k.uang_muka ? ' · uang muka belum dipertanggungjawabkan ' + rp(k.uang_muka) : ''} · diterima ${rp(k.diterima)} · sisa dana ${rp(k.saldo)}</span><span style="color:var(--navy)">${p.toFixed(1)}%</span></div>
         </div>`;
       }).join('') : '<div class="empty">Belum ada kegiatan.</div>'}
     </div></div>
@@ -3202,11 +3202,17 @@ function docRABKomp(d) {
       (g.trx.length ? g.trx.map(x => `<tr><td></td><td style="padding-left:16px"><small>${tglP(x.tanggal)} · ${esc(x.no_bukti)}${x.spp ? ' · ' + esc(x.spp) : ''}</small><br>${esc(String(x.uraian || '').split('\n')[0].slice(0, 140))}</td><td></td><td style="${R}">${rpn(x.nilai)}</td><td></td><td></td></tr>`).join('')
         : '<tr><td></td><td colspan="5" class="muted" style="padding-left:16px"><small>Belum ada realisasi.</small></td></tr>');
   }).join('');
+  const um = d.uangMuka || [], tum = um.reduce((a, x) => a + x.nilai, 0);
+  const umTabel = um.length ? `<h4 style="margin-top:14px">Uang muka belum dipertanggungjawabkan (belum dihitung sebagai realisasi)</h4>
+  <table class="p"><thead><tr><th style="width:28px">No</th><th>SPP / uraian</th><th style="width:90px">Akun SPP</th><th style="width:110px">Batas PJ</th><th style="width:110px">Nilai (Rp)</th></tr></thead>
+  <tbody>${um.map((x, i) => `<tr><td style="text-align:center">${i + 1}</td><td><small>${tglP(x.tanggal)} · ${esc(x.spp)} · ${esc(x.no_bukti.join(', '))} · ${esc(x.status)}</small><br>${esc(x.uraian.slice(0, 140))}</td><td>${esc(x.akun)}</td><td>${x.batas ? tglP(x.batas) : '-'}</td><td style="${R}">${rpn(x.nilai)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td></td><td colspan="3"><b>Jumlah</b></td><td style="${R}"><b>${rpn(tum)}</b></td></tr></tfoot></table>
+  <p class="small">Uang muka tetap membebani pagu (ditampilkan sebagai "dalam proses" di rekap RAB). Nilainya menjadi realisasi per akun setelah pertanggungjawaban diterima Bendahara; sisa yang disetor kembali menambah sisa pagu.</p>` : '';
   return kop(d.pengaturan) + `<h2>Rincian Realisasi per Akun</h2><div class="subt">${esc(k.nama)}<br>Posisi per ${tglP(today())}</div>
   <table class="p"><thead><tr><th style="width:28px">No</th><th>Akun / transaksi</th><th style="width:100px">Pagu RAB (Rp)</th><th style="width:100px">Realisasi (Rp)</th><th style="width:100px">Sisa (Rp)</th><th style="width:50px">%</th></tr></thead>
   <tbody>${body}</tbody>
   <tfoot><tr><td></td><td><b>Jumlah</b></td><td style="${R}"><b>${rpn(tp)}</b></td><td style="${R}"><b>${rpn(tr_)}</b></td><td style="${R}"><b>${rpn(tp - tr_)}</b></td><td style="${R}"><b>${tp ? (tr_ / tp * 100).toFixed(1) : '0'}%</b></td></tr></tfoot></table>
-  <p class="small">Realisasi = nilai bruto belanja (termasuk potongan pajak), dikurangi pengembalian. Dana talangan dan pajak yang disetor tidak termasuk.</p>` + ttd(d.pengaturan, today());
+  <p class="small">Realisasi = nilai bruto belanja (termasuk potongan pajak), dikurangi pengembalian. Dana talangan, pajak yang disetor, dan uang muka yang belum dipertanggungjawabkan tidak termasuk.</p>${umTabel}` + ttd(d.pengaturan, today());
 }
 function wireRABKomp(d, ulang) {
   $$('[data-trx]', $('#docOut')).forEach(s => s.onchange = () => busyRun(async () => { await call('petakanRAB', { id: s.dataset.trx, rab: s.value }); toast('Komponen RAB disimpan.'); ulang(); }));
@@ -3428,10 +3434,11 @@ function docLPJ(d, sptjb) {
   ${tr(['2', 'Pagu RAB yang disetujui', { v: rpn(d.pagu), st: R }])}
   ${tr(['3', 'Dana diterima', { v: rpn(d.diterima), st: R }])}
   ${tr(['4', 'Realisasi belanja (bruto)', { v: rpn(d.realisasi), st: R }])}
-  ${tr(['5', 'Pengembalian sisa dana ke pemberi/kas negara', { v: rpn(d.kembali), st: R }])}
-  ${tr([{ v: '<b>6</b>' }, { v: '<b>Sisa dana (3 − 4 − 5)</b>' }, { v: '<b>' + rpn(d.sisaDana) + '</b>', st: R }])}
-  ${tr(['7', 'Pajak dipungut / disetor / belum disetor', { v: rpn(d.pajakPungut) + ' / ' + rpn(d.pajakSetor) + ' / ' + rpn(d.pajakBelum), st: R }])}
-  ${tr(['8', 'Persentase penyerapan terhadap dana diterima', { v: d.diterima ? (d.realisasi / d.diterima * 100).toFixed(2) + '%' : '-', st: R }])}
+  ${d.uangMuka ? tr(['5', 'Uang muka belum dipertanggungjawabkan', { v: rpn(d.uangMuka), st: R }]) : ''}
+  ${tr([d.uangMuka ? '6' : '5', 'Pengembalian sisa dana ke pemberi/kas negara', { v: rpn(d.kembali), st: R }])}
+  ${tr([{ v: '<b>' + (d.uangMuka ? '7' : '6') + '</b>' }, { v: '<b>Sisa dana (' + (d.uangMuka ? '3 − 4 − 5 − 6' : '3 − 4 − 5') + ')</b>' }, { v: '<b>' + rpn(d.sisaDana) + '</b>', st: R }])}
+  ${tr([d.uangMuka ? '8' : '7', 'Pajak dipungut / disetor / belum disetor', { v: rpn(d.pajakPungut) + ' / ' + rpn(d.pajakSetor) + ' / ' + rpn(d.pajakBelum), st: R }])}
+  ${tr([d.uangMuka ? '9' : '8', 'Persentase penyerapan terhadap dana diterima', { v: d.diterima ? (d.realisasi / d.diterima * 100).toFixed(2) + '%' : '-', st: R }])}
   </tbody></table>
   <h4>II. Realisasi per Akun Belanja</h4>
   <table class="p"><thead><tr><th>No</th><th>Kode</th><th>Uraian akun</th><th>Pagu RAB</th><th>Realisasi</th><th>Sisa</th><th>%</th></tr></thead><tbody>
@@ -3447,7 +3454,7 @@ function docLPJ(d, sptjb) {
   </tbody><tfoot>${tr([{ v: 'Jumlah', s: 5 }, { v: rpn(d.realisasi), st: R }])}</tfoot></table>
   ${(d.rabVersi || []).length ? `<h4>V. Riwayat Persetujuan RAB</h4><table class="p"><thead><tr><th>Versi</th><th>Tanggal disetujui</th><th>Disetujui oleh</th><th>Total RAB</th><th>Keterangan</th></tr></thead><tbody>${d.rabVersi.map(x => tr([{ v: x.versi, st: 'text-align:center' }, esc(x.tanggal), esc(x.oleh), { v: rpn(x.total), st: R }, esc(x.catatan)])).join('')}</tbody></table>` : ''}
   ${(d.kewajiban || []).length ? `<h4>${(d.rabVersi || []).length ? 'VI' : 'V'}. Pemenuhan Kewajiban kepada Pemberi Bantuan</h4><table class="p"><thead><tr><th>Jenis</th><th>Uraian</th><th>Nilai</th><th>Batas</th><th>Status</th></tr></thead><tbody>${d.kewajiban.map(x => tr([esc(x.jenis), esc(x.uraian), { v: x.jumlah ? rpn(x.jumlah) : '', st: R }, tglP(x.batas_tgl), x.status === 'SELESAI' ? 'Selesai ' + tglP(x.selesai_tgl) : 'Belum'])).join('')}</tbody></table>` : ''}
-  ${d.umBelumPJ.length ? `<p><b>Catatan:</b> terdapat ${d.umBelumPJ.length} uang muka senilai ${rp(d.umBelumPJ.reduce((a, b) => a + b.bayar_bruto, 0))} yang belum selesai dipertanggungjawabkan (${d.umBelumPJ.map(x => esc(x.nomor)).join(', ')}); nilainya sudah tercatat sebagai realisasi pada saat pembayaran.</p>` : ''}
+  ${d.umBelumPJ.length ? `<p><b>Catatan:</b> terdapat ${d.umBelumPJ.length} uang muka senilai ${rp(d.umBelumPJ.reduce((a, b) => a + b.bayar_bruto, 0))} yang belum selesai dipertanggungjawabkan (${d.umBelumPJ.map(x => esc(x.nomor)).join(', ')}); nilainya belum dihitung sebagai realisasi dan akan dibebankan per akun setelah pertanggungjawaban diterima.</p>` : ''}
   ${ttd(set, today())}`;
   if (sptjb) {
     h += `<div class="pb"></div>${kop(set)}<h2>Surat Pernyataan Tanggung Jawab Belanja</h2><div class="subt">Nomor: ........................................</div>
@@ -3505,8 +3512,9 @@ function docKemajuan(d) {
   const c = d.catatan || kemajuanBawaan(d);
   const ke = d.ke, nilai = Number(k.nilai_bantuan) || d.pagu;
   const tglLap = c.tanggal || d.sampai;
-  const sisaKas = d.diterima - d.realisasi;
-  const sisaPagu = d.pagu - d.realisasi;
+  const um = Number(d.uangMuka) || 0;
+  const sisaKas = d.diterima - d.realisasi - um;
+  const sisaPagu = d.pagu - d.realisasi - um;
   const kurang = Math.max(0, sisaPagu - sisaKas);
   const belumCair = Math.max(0, nilai - d.totalDiterima);
   const mohon = c.permohonan !== '' && c.permohonan !== undefined && c.permohonan !== null ? Number(c.permohonan) : Math.min(kurang, belumCair) || kurang;
@@ -3524,6 +3532,7 @@ function docKemajuan(d) {
   ${d.dasar.map(t => tr([`Dana Termin ${t.ke} diterima (${esc(t.no_bukti)}, ${tglP(t.tanggal)})`, { v: rpn(t.jumlah), st: R }, { v: d.dasar.length > 1 ? pctID(t.jumlah, d.diterima) : '100,00%', st: R }])).join('')}
   ${d.dasar.length > 1 ? tr(['<b>Jumlah dana diterima</b>', { v: '<b>' + rpn(d.diterima) + '</b>', st: R }, { v: '<b>100,00%</b>', st: R }]) : ''}
   ${tr([`Realisasi belanja dibayar (${d.belanja.length} transaksi)`, { v: rpn(d.realisasi), st: R }, { v: pctID(d.realisasi, d.diterima), st: R }])}
+  ${um ? tr(['Uang muka belum dipertanggungjawabkan', { v: rpn(um), st: R }, { v: pctID(um, d.diterima), st: R }]) : ''}
   ${tr(['<b>Sisa dana ' + lbl + '</b>', { v: '<b>' + rpn(sisaKas) + '</b>', st: R }, { v: '<b>' + pctID(sisaKas, d.diterima) + '</b>', st: R }])}
   </tbody></table>
   <p>Realisasi tersebut setara ${pctID(d.realisasi, nilai)} dari total nilai bantuan ${rp(nilai)}. Pendapatan jasa giro, pajak jasa giro, dan biaya administrasi bank tidak dihitung sebagai realisasi kegiatan.</p>
