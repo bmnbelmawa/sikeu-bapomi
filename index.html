@@ -2921,6 +2921,7 @@ const LAP = [
   { id: 'kemajuan', label: 'Kemajuan & Serapan Termin' },
   { id: 'bku', label: 'Buku Kas Umum' },
   { id: 'rab', label: 'Cetak RAB', peran: ['BENDAHARA', 'SEKJEN', 'ADMIN'] },
+  { id: 'rabmatriks', label: 'Matriks RAB Awal & Revisi', peran: ['BENDAHARA', 'SEKJEN', 'KETUA', 'ADMIN'] },
   { id: 'berkas', label: 'Berkas Transaksi', peran: ['BENDAHARA', 'SEKJEN', 'ADMIN', 'BIDANG'] },
   { id: 'rabkomp', label: 'Realisasi per Akun', peran: ['BENDAHARA', 'SEKJEN', 'ADMIN'] },
   { id: 'arus', label: 'Penerimaan & Pengeluaran' },
@@ -2942,6 +2943,7 @@ async function vLaporan(v) {
   if (t === 'arus' || t === 'pajak' || t === 'langsung') ctl = periodePicker(y);
   const kegSel = () => `<select class="in" id="pKg">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode + ' — ' + k.nama })), S.q.k || (S.boot.kegiatan.find(k => String(k.tahun) === String(y)) || S.boot.kegiatan[0] || {}).kode)}</select>`;
   if (t === 'rab' || t === 'rabkomp') ctl = kegSel();
+  if (t === 'rabmatriks') ctl = kegSel() + '<label class="small">Semula <select class="in" id="pVa"></select></label><label class="small">Menjadi <select class="in" id="pVb"></select></label>';
   if (t === 'berkas') ctl = `<select class="in" id="pKgB">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode })), S.q.kb || '', 'Semua kegiatan')}</select>` + periodePicker(y);
   v.innerHTML = `<div class="tabs">${LAP.filter(l => !l.peran || has(...l.peran)).map(l => `<a data-t="${l.id}" class="${l.id === t ? 'on' : ''}">${l.label}</a>`).join('')}</div>
   <div class="toolbar">${ctl}<button class="btn" id="pGo">Tampilkan</button><span class="sp"></span><button class="btn" id="pWord" title="Unduh dokumen yang dapat disunting di Microsoft Word">Unduh Word</button><button class="btn pri" id="pPrint">Cetak / simpan PDF</button></div>
@@ -2949,7 +2951,7 @@ async function vLaporan(v) {
   <p class="hint">Gunakan “Cetak / simpan PDF” lalu pilih tujuan “Simpan sebagai PDF”. Ukuran kertas F4 (215 × 330 mm).</p>`;
   $$('.tabs a', v).forEach(a => a.onclick = () => go('laporan', { t: a.dataset.t }));
   wirePeriode(v, y);
-  const q = () => ({ t, k: $('#pKg') && $('#pKg').value, sptjb: $('#pSptjb') ? ($('#pSptjb').checked ? '1' : '0') : '', rek: $('#pRek') && $('#pRek').value, kb: $('#pKgB') && $('#pKgB').value, tm: $('#pTm') && $('#pTm').value, per: $('#pPer') && $('#pPer').value, dari: $('#pDari') && $('#pDari').value, smp: $('#pSmp') && $('#pSmp').value });
+  const q = () => ({ t, k: $('#pKg') && $('#pKg').value, sptjb: $('#pSptjb') ? ($('#pSptjb').checked ? '1' : '0') : '', rek: $('#pRek') && $('#pRek').value, kb: $('#pKgB') && $('#pKgB').value, tm: $('#pTm') && $('#pTm').value, va: $('#pVa') && $('#pVa').value, vb: $('#pVb') && $('#pVb').value, per: $('#pPer') && $('#pPer').value, dari: $('#pDari') && $('#pDari').value, smp: $('#pSmp') && $('#pSmp').value });
   $('#pGo', v).onclick = () => go('laporan', q());
   let html = '';
   const p = q();
@@ -2964,6 +2966,21 @@ async function vLaporan(v) {
     }
   }
   if (t === 'bku') html = docBKU(await call('lapBKU', { rekening: p.kb ? '' : p.rek, kegiatan: p.kb, dari: p.dari, sampai: p.smp }));
+  if (t === 'rabmatriks') {
+    if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; }
+    const [vs, cur, rvs] = await Promise.all([call('listRABVersi', { kegiatan: p.k }), call('getRAB', { kegiatan: p.k }), call('listRevisi', { kegiatan: p.k })]);
+    const src = vs.map(x => ({ v: 'v' + x.versi, l: 'Versi ' + x.versi + ' — ' + (x.versi === 1 ? 'RAB awal' : 'Revisi ke-' + (x.versi - 1)) + ' (' + tglP(String(x.tanggal).slice(0, 10)) + ')', items: x.items, ket: x.catatan, tgl: String(x.tanggal).slice(0, 10), oleh: x.nama_oleh, versi: x.versi }));
+    const last = vs[vs.length - 1];
+    const sidik = it => (it || []).map(r => r.akun + '|' + String(r.uraian).trim() + '|' + Number(r.jumlah)).sort().join(';');
+    if (!last || sidik(cur.items) !== sidik(last.items))
+      src.push({ v: 'now', l: 'RAB berlaku saat ini (' + esc(cur.kegiatan.status_rab || '') + ')', items: cur.items || [], ket: 'RAB yang tercatat saat ini', tgl: today() });
+    rvs.filter(r => r.status === 'DRAFT' || r.status === 'DIAJUKAN').forEach(r => src.push({ v: 'rev:' + r.id, l: 'Usulan ' + r.nomor + ' (' + r.status + ')', items: r.rab_baru || [], ket: 'Usulan ' + r.nomor + ' berstatus ' + r.status + (r.dasar_no ? '; dasar ' + r.dasar_no : ''), tgl: String(r.dibuat || '').slice(0, 10), usulan: true }));
+    const va = src.find(x => x.v === S.q.va) || src[0], vb = src.find(x => x.v === S.q.vb) || src[src.length - 1];
+    const fill = (id, sel) => { const el = $(id); if (el) el.innerHTML = src.map(x => `<option value="${esc(x.v)}" ${x === sel ? 'selected' : ''}>${esc(x.l)}</option>`).join(''); };
+    fill('#pVa', va); fill('#pVb', vb);
+    ['#pVa', '#pVb', '#pKg'].forEach(id => { const el = $(id); if (el) el.onchange = () => go('laporan', q()); });
+    html = src.length ? docRABMatriks(cur.kegiatan, cur.rekap, va, vb, rvs) : '<div class="empty">Belum ada RAB yang disetujui untuk kegiatan ini.</div>';
+  }
   if (t === 'rab') { if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; } html = docRABCetak(await call('getRAB', { kegiatan: p.k })); }
   let dBerkas = null, dKomp = null;
   if (t === 'berkas') { dBerkas = await call('lapBerkas', { kegiatan: p.kb, dari: p.dari, sampai: p.smp }); html = docBerkas(dBerkas); }
@@ -3121,6 +3138,52 @@ function docRABCetak(d) {
   <tfoot><tr><td colspan="5"><b>Jumlah</b></td><td style="${R}"><b>${rpn(total)}</b></td><td></td></tr></tfoot></table>
   <p class="small">Terbilang: <i>${esc(terbilang(total))}</i>${k.nilai_bantuan && Number(k.nilai_bantuan) !== total ? `. <b>Perhatian:</b> total RAB berbeda ${rp(Math.abs(total - k.nilai_bantuan))} dari nilai bantuan.` : '.'}</p>
   <div class="ttd">${blkTtd('Menyetujui,<br>Ketua Umum', set.NAMA_KETUA_UMUM, '', emailPeran('KETUA'))}${blkTtd('Mengetahui,<br>Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(k.rab_disetujui_tgl ? String(k.rab_disetujui_tgl).slice(0, 10) : today()) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>`;
+}
+
+/* ---------- Matriks RAB semula vs menjadi (v1.25.1): per akun, butir berdampingan ---------- */
+function docRABMatriks(k, rekap, a, b, rvs) {
+  const set = S.boot.pengaturan, R = 'text-align:right', C = 'text-align:center';
+  const akunNama = {}; (rekap || []).forEach(r => akunNama[r.akun] = r.nama);
+  (S.boot.akun || []).forEach(x => { if (!akunNama[x.kode]) akunNama[x.kode] = x.nama; });
+  const num = n => (Number(n) || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+  const urut = [], kodeHuruf = {};
+  (b.items || []).concat(a.items || []).forEach(r => {
+    const ak = String(r.akun); if (urut.indexOf(ak) < 0) urut.push(ak);
+    const m = String(r.uraian || '').match(/^([A-Z])\.\d+\s/); if (m && !kodeHuruf[ak]) kodeHuruf[ak] = m[1];
+  });
+  urut.sort((x, y) => (kodeHuruf[x] ? '0' + kodeHuruf[x] : '1' + x).localeCompare(kodeHuruf[y] ? '0' + kodeHuruf[y] : '1' + y));
+  const dipakai = Object.values(kodeHuruf);
+  let lanjut = 0;
+  const lbl = {}; urut.forEach(ak => { if (kodeHuruf[ak]) lbl[ak] = kodeHuruf[ak]; else { let c; do { c = String.fromCharCode(65 + lanjut++); } while (dipakai.indexOf(c) >= 0); lbl[ak] = c; } });
+  const huruf = i => lbl[urut[i]];
+  let tA = 0, tB = 0;
+  const sel = v => v ? (v > 0 ? '+' : '−') + rpn(Math.abs(v)) : '0';
+  const body = urut.map((akun, gi) => {
+    const ra = (a.items || []).filter(r => String(r.akun) === akun), rb = (b.items || []).filter(r => String(r.akun) === akun);
+    const ja = ra.reduce((s, r) => s + (Number(r.jumlah) || 0), 0), jb = rb.reduce((s, r) => s + (Number(r.jumlah) || 0), 0);
+    tA += ja; tB += jb;
+    const n = Math.max(ra.length, rb.length);
+    const uraian = r => r ? esc(r.uraian) + `<br><small>${num(r.volume)} ${esc(r.satuan || '')} × ${rpn(r.harga)}</small>` : '<span class="muted">–</span>';
+    let rows = '';
+    for (let i = 0; i < n; i++) {
+      const x = ra[i], y = rb[i];
+      rows += tr([{ v: '', st: C }, { v: uraian(x) }, { v: x ? rpn(x.jumlah) : '', st: R }, { v: uraian(y) }, { v: y ? rpn(y.jumlah) : '', st: R }, { v: '' }, { v: y && y.keterangan ? esc(y.keterangan) : '', st: 'font-size:7.5pt' }]);
+    }
+    return `<tr style="background:#f2f5fa;break-inside:avoid"><td style="${C}"><b>${huruf(gi)}</b></td><td colspan="1"><b>${esc(akun)} — ${esc(akunNama[akun] || '')}</b></td><td style="${R}"><b>${rpn(ja)}</b></td><td></td><td style="${R}"><b>${rpn(jb)}</b></td><td style="${R}${jb - ja < 0 ? ';color:#b42318' : ''}"><b>${sel(jb - ja)}</b></td><td></td></tr>` + rows;
+  }).join('');
+  const info = (x, lbl) => `<tr><td style="width:120px">${lbl}</td><td>:</td><td>${esc(x.l.replace(/<[^>]+>/g, ''))}${x.ket && !/^RAB awal$|^Revisi ke-\d+$/.test(x.ket) ? '<br><small>' + esc(String(x.ket).split(':')[0].slice(0, 160)) + '</small>' : ''}</td></tr>`;
+  const usulan = a.usulan || b.usulan;
+  return kop(set) + `<h2>Matriks Perubahan Rencana Anggaran Biaya (RAB)</h2><div class="subt">${esc(k.nama)}<br>Tahun Anggaran ${esc(String(k.tahun || ''))}</div>
+  <table class="id"><tbody>
+  <tr><td style="width:120px">Kode kegiatan</td><td>:</td><td>${esc(k.kode)}</td></tr>
+  ${k.no_perjanjian ? `<tr><td>Nomor perjanjian</td><td>:</td><td>${esc(k.no_perjanjian)}${k.tgl_perjanjian ? ', ' + tglP(k.tgl_perjanjian) : ''}</td></tr>` : ''}
+  <tr><td>Nilai bantuan</td><td>:</td><td>${rp(k.nilai_bantuan)}</td></tr>
+  ${info(a, 'Semula')}${info(b, 'Menjadi')}</tbody></table>
+  <table class="p" style="margin-top:10px;font-size:8.5pt"><thead><tr><th style="width:24px">No</th><th>Semula: uraian, volume × harga (Rp)</th><th style="width:88px">Semula (Rp)</th><th>Menjadi: uraian, volume × harga (Rp)</th><th style="width:88px">Menjadi (Rp)</th><th style="width:84px">Selisih (Rp)</th><th style="width:110px">Keterangan</th></tr></thead>
+  <tbody>${body || '<tr><td colspan="7" class="muted">Tidak ada rincian.</td></tr>'}</tbody>
+  <tfoot><tr><td></td><td><b>JUMLAH</b></td><td style="${R}"><b>${rpn(tA)}</b></td><td></td><td style="${R}"><b>${rpn(tB)}</b></td><td style="${R}"><b>${sel(tB - tA)}</b></td><td></td></tr></tfoot></table>
+  <p class="small">Selisih dihitung per akun (kelompok belanja). Butir di dalam satu akun disajikan berdampingan sesuai urutan dalam RAB masing-masing dan tidak selalu berpasangan satu-satu.${tB !== tA ? ' <b>Perhatian:</b> total kedua RAB berbeda ' + rp(Math.abs(tB - tA)) + '.' : ' Total RAB tetap.'}${usulan ? ' <b>Salah satu kolom masih berupa usulan yang belum disetujui.</b>' : ''}</p>
+  <div class="ttd">${blkTtd('Menyetujui,<br>Ketua Umum', set.NAMA_KETUA_UMUM, '', emailPeran('KETUA'))}${blkTtd('Mengetahui,<br>Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(b.tgl || today()) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>`;
 }
 
 /* ---------- Berkas transaksi pengeluaran (per baris: BKK, SPP, bukti bayar, lampiran) ---------- */
