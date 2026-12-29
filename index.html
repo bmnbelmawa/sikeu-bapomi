@@ -1508,6 +1508,7 @@ async function detailPengajuan(id) {
   if (r.status === 'DIAJUKAN' && has('BENDAHARA') && r.pengusul !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('VERIFIKASI', 'Verifikasi', 'pri'); }
   if (r.status === 'TERVERIFIKASI' && (has('SEKJEN') || has('KETUA')) && r.pengusul !== me && r.verif_oleh !== me) { aksi('TOLAK', 'Tolak', 'bad', true); aksi('KEMBALIKAN', 'Kembalikan', '', true); aksi('SETUJUI', 'Setujui', 'ok'); }
   if (r.status === 'DISETUJUI' && has('BENDAHARA')) { aksi('KEMBALIKAN', 'Kembalikan', '', true); acts.push({ label: 'Catat pembayaran', cls: 'pri', fn: () => { setTimeout(() => formBayar(r)); } }); }
+  if (r.status === 'DISETUJUI' && !has('BENDAHARA') && (has('SEKJEN') || has('KETUA'))) aksi('KEMBALIKAN', 'Kembalikan untuk perbaikan', '', true);
   if (bolehAlokasi(r)) acts.push({ label: 'Rincian akun', fn: () => { setTimeout(() => formAlokasi(r)); } });
   if (r.status === 'DIBAYAR SEBAGIAN' && has('BENDAHARA')) {
     acts.push({ label: 'Tutup pembayaran (sisa tidak dibayar)', fn: () => { setTimeout(() => formTutupBertahap(r)); } });
