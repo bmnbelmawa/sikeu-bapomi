@@ -2950,7 +2950,7 @@ async function vLaporan(v) {
   if (t === 'rabmatriks') ctl = kegSel() + '<label class="small">Semula <select class="in" id="pVa"></select></label><label class="small">Menjadi <select class="in" id="pVb"></select></label>';
   if (t === 'berkas') ctl = `<select class="in" id="pKgB">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode })), S.q.kb || '', 'Semua kegiatan')}</select>` + periodePicker(y);
   v.innerHTML = `<div class="tabs">${LAP.filter(l => !l.peran || has(...l.peran)).map(l => `<a data-t="${l.id}" class="${l.id === t ? 'on' : ''}">${l.label}</a>`).join('')}</div>
-  <div class="toolbar">${ctl}<button class="btn" id="pGo">Tampilkan</button><span class="sp"></span><button class="btn" id="pWord" title="Unduh dokumen yang dapat disunting di Microsoft Word">Unduh Word</button><button class="btn pri" id="pPrint">Cetak / simpan PDF</button></div>
+  <div class="toolbar">${ctl}<button class="btn" id="pGo">Tampilkan</button><span class="sp"></span><button class="btn" id="pWord" title="Unduh dokumen yang dapat disunting di Microsoft Word">Unduh Word</button><button class="btn" id="pXls" title="Unduh tabel laporan sebagai file Excel">Unduh Excel</button><button class="btn pri" id="pPrint">Cetak / simpan PDF</button></div>
   <div class="doc-preview"><div class="doc" id="docOut"><div class="empty">Memuat…</div></div></div>
   <p class="hint">Gunakan “Cetak / simpan PDF” lalu pilih tujuan “Simpan sebagai PDF”. Ukuran kertas F4 (215 × 330 mm).</p>`;
   $$('.tabs a', v).forEach(a => a.onclick = () => go('laporan', { t: a.dataset.t }));
@@ -3024,6 +3024,77 @@ async function vLaporan(v) {
   if (dKomp) wireRABKomp(dKomp, () => go('laporan', q()));
   $('#pPrint', v).onclick = () => printDoc(html);
   $('#pWord', v).onclick = () => unduhWord($('#docOut'), (LAP.find(l => l.id === t) || {}).label || 'Laporan');
+  $('#pXls', v).onclick = () => unduhExcel($('#docOut'), (LAP.find(l => l.id === t) || {}).label || 'Laporan').catch(e => toast(e.message));
+}
+/* ---------- v1.27.1 Unduh Excel: setiap tabel laporan menjadi baris lembar kerja (angka tetap angka), plus satu lembar per tabel ---------- */
+function selXls(td) {
+  const t = (td.innerText || td.textContent || '').replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').trim();
+  const pc = t.match(/^([+\u2212\-]?)(\d{1,3})[.,](\d{1,2})%$/);
+  if (pc) { const n = Number(pc[2] + '.' + pc[3]) * (pc[1] === '\u2212' || pc[1] === '-' ? -1 : 1); return { v: n / 100, t: 'n', z: '0.' + '0'.repeat(pc[3].length) + '%' }; }
+  const m = t.match(/^([+\u2212\-]?)\(?(\d{1,3}(?:\.\d{3})+|\d{1,3})(,\d+)?\)?(%?)$/);
+  if (!m || /^0\d/.test(m[2])) return { v: t, t: 's' };
+  let n = Number(m[2].replace(/\./g, '') + (m[3] ? '.' + m[3].slice(1) : ''));
+  if (m[1] === '\u2212' || m[1] === '-' || /^\(.*\)$/.test(t.replace(/%$/, ''))) n = -n;
+  if (m[4]) return { v: n / 100, t: 'n', z: m[3] ? '0.0' + '0'.repeat(Math.max(0, m[3].length - 2)) + '%' : '0%' };
+  return { v: n, t: 'n', z: m[3] ? '#,##0.' + '0'.repeat(m[3].length - 1) : '#,##0' };
+}
+function tabelKeAoa(tb, aoa, merges, r0) {
+  const taken = {};
+  [...tb.rows].forEach((tr, ri) => {
+    const row = []; let c = 0;
+    [...tr.cells].forEach(td => {
+      while (taken[ri + ',' + c]) { row[c] = null; c++; }
+      const cs = Math.max(1, td.colSpan || 1), rs = Math.max(1, td.rowSpan || 1);
+      const cell = selXls(td);
+      if (td.tagName === 'TH' || td.closest('thead') || td.closest('tfoot') || td.querySelector('b,strong')) cell.b = true;
+      row[c] = cell;
+      if (cs > 1 || rs > 1) {
+        merges.push({ s: { r: r0 + ri, c }, e: { r: r0 + ri + rs - 1, c: c + cs - 1 } });
+        for (let i = 0; i < rs; i++) for (let j = 0; j < cs; j++) if (i || j) taken[(ri + i) + ',' + (c + j)] = 1;
+      }
+      c += cs;
+    });
+    aoa.push(row);
+  });
+}
+async function unduhExcel(src, nama) {
+  if (typeof src === 'string') { const d = document.createElement('div'); d.innerHTML = src; src = d; }
+  if (!src || !src.textContent.trim()) throw new Error('Tampilkan laporannya terlebih dahulu.');
+  const tables = [...src.querySelectorAll('table')].filter(tb => !tb.closest('.ttd') && !tb.closest('.kop') && tb.rows.length && !tb.parentElement.closest('table'));
+  if (!tables.length) throw new Error('Laporan ini tidak memuat tabel yang dapat diunduh ke Excel.');
+  const X = await muatXlsx();
+  const wb = X.utils.book_new();
+  const tulis = (aoa, merges) => {
+    const ws = X.utils.aoa_to_sheet(aoa.map(r => (r || []).map(c => c == null ? null : c.v)));
+    aoa.forEach((r, ri) => (r || []).forEach((c, ci) => { if (!c) return; const a = X.utils.encode_cell({ r: ri, c: ci }); if (!ws[a]) return; if (c.t === 'n') { ws[a].t = 'n'; ws[a].z = c.z; } }));
+    if (merges.length) ws['!merges'] = merges;
+    const lebar = [];
+    aoa.forEach(r => (r || []).forEach((c, ci) => { if (!c || c.judul) return; const L = String(c.t === 'n' ? Math.round(c.v).toLocaleString('id-ID') : c.v).split('\n').reduce((a, x) => Math.max(a, x.length), 0); lebar[ci] = Math.min(60, Math.max(lebar[ci] || 6, L + 2)); }));
+    ws['!cols'] = lebar.map(w => ({ wch: w || 8 }));
+    return ws;
+  };
+  const semua = [], mAll = [];
+  const judul = src.querySelector('h2'), subt = src.querySelector('.subt');
+  semua.push([{ v: judul ? judul.innerText.trim() : nama, judul: 1 }]);
+  if (subt) subt.innerText.split('\n').map(x => x.trim()).filter(Boolean).forEach(x => semua.push([{ v: x, judul: 1 }]));
+  semua.push([]);
+  const perLembar = [], dipakai = {};
+  const blok = [...src.querySelectorAll('h3, h4, table, p, li')].filter(el => el.tagName === 'TABLE' ? tables.includes(el) : !el.closest('table') && !el.closest('.ttd') && !el.closest('.kop') && !el.classList.contains('no-print') && !el.closest('.no-print') && !(el.tagName === 'P' && el.closest('li')));
+  let label = '';
+  blok.forEach(el => {
+    if (el.tagName === 'P' || el.tagName === 'LI') { const tx = el.innerText.trim(); if (tx) semua.push([{ v: (el.tagName === 'LI' ? '• ' : '') + tx, judul: 1 }]); return; }
+    if (el.tagName !== 'TABLE') { label = el.innerText.trim(); semua.push([{ v: label, judul: 1 }]); return; }
+    tabelKeAoa(el, semua, mAll, semua.length); semua.push([]);
+    if (el.classList.contains('id')) return;
+    const aoa = [], mg = []; tabelKeAoa(el, aoa, mg, 0);
+    let nm = (label || (judul ? judul.innerText.trim().replace(/^Rincian\s+/i, '') : '') || 'Tabel ' + (perLembar.length + 1)).replace(/[\\\/?*\[\]:]/g, ' ').replace(/^[IVX]+\.\s*|^[A-Z]\.\s*/, '').trim().slice(0, 28) || 'Tabel';
+    let n = nm, k = 2; while (dipakai[n.toLowerCase()] || n.toLowerCase() === 'laporan') n = nm.slice(0, 25) + ' ' + k++;
+    dipakai[n.toLowerCase()] = 1; perLembar.push([n, aoa, mg]);
+  });
+  X.utils.book_append_sheet(wb, tulis(semua, mAll), 'Laporan');
+  if (perLembar.length > 1) perLembar.forEach(([n, aoa, mg]) => X.utils.book_append_sheet(wb, tulis(aoa, mg), n));
+  X.writeFile(wb, String(nama || 'Laporan').replace(/[\\\/:*?"<>|]+/g, ' ').trim() + ' ' + today() + '.xlsx');
+  toast('File Excel diunduh.');
 }
 /* ---------- Unduh Word (.doc MHTML): tata letak flex diubah menjadi tabel, gambar disematkan ---------- */
 function unduhWord(src, nama, opsi) {
@@ -4104,7 +4175,7 @@ async function vMedali(v) {
   </style>
   <div class="toolbar">${d.ajangList.length > 1 ? `<select class="in" id="fAjang">${opt(d.ajangList, d.ajang)}</select>` : `<b>${esc(d.ajang)}</b>`}
     <span class="small muted">${ev.length} nomor medali · ${atlets.length} atlet · ${pts.length} perguruan tinggi${d.diimpor ? ' · data diimpor ' + esc(d.diimpor.oleh) + ', ' + esc(d.diimpor.tgl) : ''}</span><span class="sp"></span>
-    <button class="btn" id="bWord">${icon('doc')}Unduh Word</button><button class="btn" id="bCetak">${icon('print')}Cetak / PDF</button>${d.bolehImpor ? `<button class="btn" id="bImporAt">${icon('up')}Impor daftar atlet</button>` : ''}${imporBtn}</div>
+    <button class="btn" id="bWord">${icon('doc')}Unduh Word</button><button class="btn" id="bXls">${icon('doc')}Unduh Excel</button><button class="btn" id="bCetak">${icon('print')}Cetak / PDF</button>${d.bolehImpor ? `<button class="btn" id="bImporAt">${icon('up')}Impor daftar atlet</button>` : ''}${imporBtn}</div>
   <div class="grid g4" style="margin-bottom:10px">${MDL_K.map(tile).join('')}
     <div class="card kpi accent"><div class="l"><span>Total medali kontingen</span><span class="kpi-icon green">${icon('medal')}</span></div><div class="v">${sum(resmi)}</div><div class="s">${sum(indiv)} perorangan · ${sum(tim)} beregu</div></div></div>
   <p class="small muted" style="margin:0 0 20px">Medali dihitung <b>per nomor pertandingan</b>: medali perorangan = 1, medali beregu = 1 (bukan per anggota tim). Setiap anggota tim tetap tercatat meraih medali tersebut pada profil atletnya.</p>
@@ -4140,6 +4211,7 @@ async function vMedali(v) {
   if ($('#bImpor', v)) $('#bImpor', v).onclick = () => imporMedali(d.ajang);
   $$('#bImporAt, #bImporAt2', v).forEach(b => b.onclick = () => imporKontingen(d.ajang));
   $('#bWord', v).onclick = () => wordDariHtml(docMedali(d.ajang, ev, resmi, indiv, tim, pts, cabors, atlets, hari, kon), 'Raihan Medali ' + d.ajang);
+  $('#bXls', v).onclick = () => unduhExcel(docMedali(d.ajang, ev, resmi, indiv, tim, pts, cabors, atlets, hari, kon), 'Raihan Medali ' + d.ajang).catch(e => toast(e.message));
   $('#bCetak', v).onclick = () => printDoc(docMedali(d.ajang, ev, resmi, indiv, tim, pts, cabors, atlets, hari, kon));
   const saring = (inp, sel, attr) => { $(inp, v).oninput = e => { const q = e.target.value.trim().toLowerCase(); $$(sel, v).forEach(t => t.style.display = !q || t.dataset[attr].indexOf(q) >= 0 ? '' : 'none'); }; };
   saring('#qPt', '#tPt tr[data-pt]', 'pt'); saring('#qAt', '#tAt tr[data-at]', 'q');
