@@ -2922,6 +2922,7 @@ const LAP = [
   { id: 'lpj', label: 'Realisasi & LPJ Kegiatan' },
   { id: 'kemajuan', label: 'Kemajuan & Serapan Termin' },
   { id: 'bku', label: 'Buku Kas Umum' },
+  { id: 'saldo', label: 'Saldo Kas & Rekening per Kegiatan' },
   { id: 'rab', label: 'Cetak RAB', peran: ['BENDAHARA', 'SEKJEN', 'ADMIN'] },
   { id: 'rabmatriks', label: 'Matriks RAB Awal & Revisi', peran: ['BENDAHARA', 'SEKJEN', 'KETUA', 'ADMIN'] },
   { id: 'berkas', label: 'Berkas Transaksi', peran: ['BENDAHARA', 'SEKJEN', 'ADMIN', 'BIDANG'] },
@@ -2943,6 +2944,7 @@ async function vLaporan(v) {
   if (t === 'kemajuan') ctl = `<select class="in" id="pKg">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode + ' — ' + k.nama })), S.q.k || (S.boot.kegiatan.find(k => String(k.tahun) === String(y)) || S.boot.kegiatan[0] || {}).kode)}</select><label class="small">Termin ke <input class="in" type="number" min="1" id="pTm" value="${esc(S.q.tm || '')}" placeholder="terakhir" style="width:84px"></label><label class="small">Posisi per <input class="in" type="date" id="pSmp" value="${esc(S.q.smp || today())}"></label>`;
   if (t === 'bku') ctl = `<select class="in" id="pKgB" title="Pilih kegiatan untuk BKU khusus dana bantuan">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: 'BKU dana ' + k.kode })), S.q.kb || '', 'Semua kegiatan')}</select><select class="in" id="pRek">${opt(S.boot.rekening.map(r => ({ v: r.kode, l: r.nama })), S.q.rek || '', 'Semua rekening (BKU)')}</select>` + periodePicker(y);
   if (t === 'arus' || t === 'pajak' || t === 'langsung') ctl = periodePicker(y);
+  if (t === 'saldo') ctl = `<label class="small">Posisi per <input class="in" type="date" id="pSmp" value="${esc(S.q.smp || today())}"></label>`;
   const kegSel = () => `<select class="in" id="pKg">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode + ' — ' + k.nama })), S.q.k || (S.boot.kegiatan.find(k => String(k.tahun) === String(y)) || S.boot.kegiatan[0] || {}).kode)}</select>`;
   if (t === 'rab' || t === 'rabkomp' || t === 'lpk') ctl = kegSel();
   if (t === 'rabmatriks') ctl = kegSel() + '<label class="small">Semula <select class="in" id="pVa"></select></label><label class="small">Menjadi <select class="in" id="pVb"></select></label>';
@@ -2996,6 +2998,7 @@ async function vLaporan(v) {
   let dBerkas = null, dKomp = null;
   if (t === 'berkas') { dBerkas = await call('lapBerkas', { kegiatan: p.kb, dari: p.dari, sampai: p.smp }); html = docBerkas(dBerkas); }
   if (t === 'rabkomp') { if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; } dKomp = await call('lapRABKomponen', { kegiatan: p.k }); html = docRABKomp(dKomp); }
+  if (t === 'saldo') html = docSaldo(await call('lapSaldo', { sampai: p.smp }));
   if (t === 'arus') html = docArus(await call('lapArusKas', { tahun: y, dari: p.dari, sampai: p.smp }));
   if (t === 'pajak') html = docPajak(await call('lapPajak', { tahun: y, dari: p.dari, sampai: p.smp }), y, p.dari, p.smp);
   if (t === 'iuran') html = docIuran(await call('lapIuran', { tahun: y }));
@@ -3795,6 +3798,28 @@ function docBKU(d) {
   ${d.rows.map((r, i) => tr([{ v: i + 1, st: 'text-align:center' }, tglP(r.tanggal), r.no_bukti, (tal(r) ? '<b>[Talangan]</b> ' : '') + esc(r.uraian) + (d.rekening ? '' : ' <small>[' + esc(r.rekening) + ']</small>'), r.akun, { v: r.debit ? rpn(r.debit) : '', st: R }, { v: r.kredit ? rpn(r.kredit) : '', st: R }, { v: rpn(r.saldo), st: R }])).join('')}
   </tbody><tfoot>${tr([{ v: 'Jumlah', s: 5 }, { v: rpn(d.totalDebit), st: R }, { v: rpn(d.totalKredit), st: R }, { v: rpn(d.saldoAkhir), st: R }])}</tfoot></table>
   <p>Saldo akhir per ${tglP(d.sampai)}: <b>${rp(d.saldoAkhir)}</b> (${esc(terbilang(d.saldoAkhir))}).</p>${ringkas}` + (k ? ttd(d.pengaturan, d.sampai) : ttdPeriode(d.pengaturan, d.dari, d.sampai));
+}
+/* ---------- v1.27 Saldo kas dan rekening per kegiatan/program ---------- */
+function docSaldo(d) {
+  const set = d.pengaturan, R = 'text-align:right', C = 'text-align:center';
+  const rk = d.rekening, bs = d.baris;
+  const tot = {}; rk.forEach(r => tot[r.kode] = bs.reduce((a, b) => a + (b.per[r.kode] || 0), 0));
+  const totAll = bs.reduce((a, b) => a + b.saldo, 0), totRek = rk.reduce((a, r) => a + r.saldo, 0);
+  const sel = totAll - totRek;
+  const nm = b => b.kegiatan ? `<b>${esc(b.kegiatan)}</b><br><small>${esc(b.nama)}</small>` : `<i>${esc(b.nama)}</i>`;
+  return kop(set) + `<h2>Posisi Saldo Kas dan Rekening per Kegiatan/Program</h2><div class="subt">Posisi per ${tglP(d.sampai)}</div>
+  <h4>A. Saldo per Kegiatan dan Rekening</h4>
+  <table class="p" style="font-size:8.5pt"><thead><tr><th style="width:24px">No</th><th>Kegiatan / program</th>${rk.map(r => `<th style="width:110px">${esc(r.nama)}${r.no_rek ? '<br><small>' + esc(r.no_rek) + '</small>' : ''}</th>`).join('')}<th style="width:110px">Jumlah (Rp)</th></tr></thead>
+  <tbody>${bs.map((b, i) => tr([{ v: i + 1, st: C }, nm(b), ...rk.map(r => ({ v: rpn(b.per[r.kode] || 0), st: R })), { v: '<b>' + rpn(b.saldo) + '</b>', st: R }])).join('') || tr([{ v: 'Belum ada saldo', s: rk.length + 3, st: C }])}</tbody>
+  <tfoot>${tr([{ v: 'Jumlah', s: 2 }, ...rk.map(r => ({ v: rpn(tot[r.kode]), st: R })), { v: rpn(totAll), st: R }])}
+  ${tr([{ v: 'Saldo menurut rekening', s: 2 }, ...rk.map(r => ({ v: rpn(r.saldo), st: R })), { v: rpn(totRek), st: R }])}</tfoot></table>
+  ${sel ? `<p class="small" style="color:#b42318">Selisih ${rp(sel)} antara jumlah per kegiatan dan saldo rekening; periksa transaksi pada rekening nonaktif.</p>` : ''}
+  <h4>B. Rincian Saldo per Kegiatan</h4>
+  <table class="p" style="font-size:8.5pt"><thead><tr><th style="width:24px">No</th><th>Kegiatan / program</th><th>Penerimaan s.d. tanggal (Rp)</th><th>Pengeluaran s.d. tanggal (Rp)</th><th>Saldo (Rp)</th><th>Titipan pajak belum disetor (Rp)</th><th>Saldo setelah titipan pajak (Rp)</th><th>Uang muka belum di-LPJ-kan (Rp)</th></tr></thead>
+  <tbody>${bs.map((b, i) => tr([{ v: i + 1, st: C }, nm(b), { v: rpn(b.masuk), st: R }, { v: rpn(b.keluar), st: R }, { v: rpn(b.saldo), st: R }, { v: rpn(b.pajak), st: R }, { v: '<b>' + rpn(b.saldo - b.pajak) + '</b>', st: R }, { v: b.uang_muka ? rpn(b.uang_muka) : '–', st: R }])).join('')}</tbody>
+  <tfoot>${tr([{ v: 'Jumlah', s: 2 }, { v: rpn(bs.reduce((a, b) => a + b.masuk, 0)), st: R }, { v: rpn(bs.reduce((a, b) => a + b.keluar, 0)), st: R }, { v: rpn(totAll), st: R }, { v: rpn(bs.reduce((a, b) => a + b.pajak, 0)), st: R }, { v: rpn(bs.reduce((a, b) => a + b.saldo - b.pajak, 0)), st: R }, { v: rpn(bs.reduce((a, b) => a + b.uang_muka, 0)), st: R }])}</tfoot></table>
+  <p class="small">Saldo per kegiatan dihitung dari seluruh transaksi berlaku sampai tanggal posisi menurut rekening tempat transaksi dicatat. Saldo awal rekening dan transaksi tanpa kode kegiatan dimasukkan ke baris "Umum / tanpa kegiatan". Penerimaan dan pengeluaran tidak memasukkan mutasi antarrekening dan memo non-kas; penerimaan termasuk pajak yang dipungut dan pengembalian sisa uang muka. Titipan pajak adalah pajak yang sudah dipungut tetapi belum disetor ke kas negara, sehingga bukan dana yang dapat digunakan. Uang muka yang belum dipertanggungjawabkan sudah keluar dari rekening dan ditampilkan sebagai informasi.${bs.some(b => b.talangan) ? ' Saldo juga memuat dana talangan pihak lain (akun 9501).' : ''}</p>
+  <div class="ttd">${blkTtd('Mengetahui,<br>Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}<div></div>${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(d.sampai) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>`;
 }
 function docArus(d) {
   const R = 'text-align:right';
