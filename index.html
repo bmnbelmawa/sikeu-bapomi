@@ -2918,6 +2918,7 @@ function docRevisi(r) {
  *  LAPORAN
  * =================================================================== */
 const LAP = [
+  { id: 'lpk', label: 'Laporan Kegiatan & Pertanggungjawaban' },
   { id: 'lpj', label: 'Realisasi & LPJ Kegiatan' },
   { id: 'kemajuan', label: 'Kemajuan & Serapan Termin' },
   { id: 'bku', label: 'Buku Kas Umum' },
@@ -2943,7 +2944,7 @@ async function vLaporan(v) {
   if (t === 'bku') ctl = `<select class="in" id="pKgB" title="Pilih kegiatan untuk BKU khusus dana bantuan">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: 'BKU dana ' + k.kode })), S.q.kb || '', 'Semua kegiatan')}</select><select class="in" id="pRek">${opt(S.boot.rekening.map(r => ({ v: r.kode, l: r.nama })), S.q.rek || '', 'Semua rekening (BKU)')}</select>` + periodePicker(y);
   if (t === 'arus' || t === 'pajak' || t === 'langsung') ctl = periodePicker(y);
   const kegSel = () => `<select class="in" id="pKg">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode + ' — ' + k.nama })), S.q.k || (S.boot.kegiatan.find(k => String(k.tahun) === String(y)) || S.boot.kegiatan[0] || {}).kode)}</select>`;
-  if (t === 'rab' || t === 'rabkomp') ctl = kegSel();
+  if (t === 'rab' || t === 'rabkomp' || t === 'lpk') ctl = kegSel();
   if (t === 'rabmatriks') ctl = kegSel() + '<label class="small">Semula <select class="in" id="pVa"></select></label><label class="small">Menjadi <select class="in" id="pVb"></select></label>';
   if (t === 'berkas') ctl = `<select class="in" id="pKgB">${opt(S.boot.kegiatan.map(k => ({ v: k.kode, l: k.kode })), S.q.kb || '', 'Semua kegiatan')}</select>` + periodePicker(y);
   v.innerHTML = `<div class="tabs">${LAP.filter(l => !l.peran || has(...l.peran)).map(l => `<a data-t="${l.id}" class="${l.id === t ? 'on' : ''}">${l.label}</a>`).join('')}</div>
@@ -2957,6 +2958,15 @@ async function vLaporan(v) {
   let html = '';
   const p = q();
   if (t === 'lpj') { if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; } html = docLPJ(await call('lapRealisasi', { kegiatan: p.k }), p.sptjb !== '0'); }
+  if (t === 'lpk') {
+    if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; }
+    const d = await call('lapRealisasi', { kegiatan: p.k });
+    html = docLPK(d);
+    if (has('BENDAHARA', 'SEKJEN', 'ADMIN', 'BIDANG')) {
+      $('#pGo', v).insertAdjacentHTML('afterend', '<button class="btn" id="bNarasiLpk">Sunting narasi</button>');
+      $('#bNarasiLpk').onclick = () => formLPK(d, () => go('laporan', q()));
+    }
+  }
   if (t === 'kemajuan') {
     if (!p.k) { $('#docOut').innerHTML = '<div class="empty">Belum ada kegiatan.</div>'; return; }
     const d = await call('lapKemajuan', { kegiatan: p.k, termin: p.tm, sampai: p.smp });
@@ -3630,6 +3640,110 @@ function docKemajuan(d) {
   ${ttd(set, tglLap, { pre: '&nbsp;', role: 'Sekretaris Jenderal', nama: set.NAMA_SEKJEN, email: emailPeran('SEKJEN') })}
   ${c.lampiran ? '<p class="small" style="margin-top:18px">Lampiran: ' + esc(c.lampiran) + '</p>' : ''}`;
   return h;
+}
+/* ---------- v1.26 Laporan Kegiatan & Pertanggungjawaban Keuangan: angka dari transaksi, narasi dapat disunting ---------- */
+function lpkBawaan(d) {
+  const k = d.kegiatan, set = d.pengaturan, org = set.NAMA_ORGANISASI || 'PP BAPOMI';
+  const pr = d.progres || {};
+  const waktu = k.tgl_mulai ? tglP(k.tgl_mulai) + ' sampai dengan ' + tglP(k.tgl_selesai) : '';
+  const kendala = [];
+  if (d.uangMuka) kendala.push('Uang muka sebesar ' + rp(d.uangMuka) + ' (' + d.umBelumPJ.map(x => x.nomor).join(', ') + ') belum selesai dipertanggungjawabkan; nilainya akan dibebankan ke akun belanja sesuai bukti setelah pertanggungjawaban diterima Bendahara.');
+  if (d.pajakBelum > 0) kendala.push('Pajak yang telah dipungut sebesar ' + rp(d.pajakBelum) + ' belum disetor ke kas negara dan akan disetor sesuai batas waktu.');
+  d.rekap.filter(x => x.sisa < 0).forEach(x => kendala.push('Realisasi akun ' + x.akun + ' ' + x.nama + ' melebihi pagu sebesar ' + rp(-x.sisa) + '.'));
+  if (d.sisaDana > 0) kendala.push('Sisa dana sebesar ' + rp(d.sisaDana) + ' akan digunakan untuk kegiatan yang masih berjalan sesuai RAB atau disetorkan kembali sesuai ketentuan perjanjian.');
+  if (pr.kendala) kendala.push(pr.kendala);
+  return {
+    nomor: '', tanggal: '',
+    latar: k.nama + ' dilaksanakan oleh ' + org + ' dengan dukungan dana bantuan dari ' + (k.pemberi || 'pemberi bantuan') + (k.no_perjanjian ? ' berdasarkan Perjanjian Nomor ' + k.no_perjanjian + (k.tgl_perjanjian ? ' tanggal ' + tglP(k.tgl_perjanjian) : '') : '') + ' dengan nilai bantuan ' + rp(k.nilai_bantuan) + '.\n\nLaporan ini disusun sebagai pertanggungjawaban atas pelaksanaan kegiatan dan penggunaan dana bantuan tersebut.',
+    tujuan: 'Menyampaikan laporan pelaksanaan kegiatan beserta capaiannya.\nMenyampaikan pertanggungjawaban penggunaan dana bantuan sesuai Rencana Anggaran Biaya (RAB) yang disetujui.',
+    waktu_tempat: waktu ? 'Kegiatan dilaksanakan pada ' + waktu + '.' : '',
+    peserta: '',
+    pelaksanaan: pr.uraian || '',
+    hasil: '',
+    kendala: kendala.join('\n'),
+    penutup: 'Demikian laporan pelaksanaan kegiatan dan pertanggungjawaban keuangan ini disusun dengan sebenarnya. Seluruh bukti pengeluaran disimpan oleh ' + (set.NAMA_SINGKAT || 'PP BAPOMI') + ' dan siap diperiksa oleh pihak yang berwenang.',
+    lampiran: 'Buku Kas Umum dana bantuan\nLaporan Realisasi per Akun\nSPP dan BKK beserta bukti pengeluaran\nBukti setor pajak\nBerita Acara Rekonsiliasi Bank\nDokumentasi kegiatan'
+  };
+}
+function docLPK(d) {
+  const k = d.kegiatan, set = d.pengaturan, R = 'text-align:right', C = 'text-align:center';
+  const n = Object.assign(lpkBawaan(d), Object.fromEntries(Object.entries(d.narasi || {}).filter(([, v]) => String(v || '').trim())));
+  const daftar = s => { const xs = String(s || '').split('\n').map(x => x.trim()).filter(Boolean); return xs.length ? '<ol>' + xs.map(x => '<li>' + esc(x) + '</li>').join('') + '</ol>' : '<p class="muted">–</p>'; };
+  const para = s => paraKem(s) || '<p class="muted">(belum diisi)</p>';
+  const tgl0 = n.tanggal || today();
+  const pr = d.progres || {};
+  const urai = t => { const u = String(t.uraian || '').split('\n')[0].replace(/\s*\(SPP-\d{4}-\d+\)\s*$/, '').replace(/:\s*$/, ''); return u.length > 160 ? u.slice(0, 157).replace(/\s+\S*$/, '') + '…' : u; };
+  const perAkun = d.rekap.map(x => ({ x, rows: d.belanja.filter(t => t.akun === x.akun) })).filter(g => g.rows.length);
+  let no = 0;
+  const kp = d.diterima ? pctID(d.realisasi, d.diterima) : '-';
+  return kop(set) + `<h2>Laporan Pelaksanaan Kegiatan dan Pertanggungjawaban Keuangan</h2><div class="subt">${esc(k.nama)}<br>Tahun Anggaran ${esc(String(k.tahun || ''))}${n.nomor ? '<br>Nomor: ' + esc(n.nomor) : ''}</div>
+  <table class="id"><tr><td>Kode kegiatan</td><td>:</td><td>${esc(k.kode)}</td></tr><tr><td>Pemberi bantuan</td><td>:</td><td>${esc(k.pemberi || '-')}</td></tr>
+  <tr><td>Nomor/tanggal perjanjian</td><td>:</td><td>${esc(k.no_perjanjian || '-')}${k.tgl_perjanjian ? ', ' + tglP(k.tgl_perjanjian) : ''}</td></tr>
+  <tr><td>Nilai bantuan</td><td>:</td><td>${rp(k.nilai_bantuan)}</td></tr><tr><td>Waktu pelaksanaan</td><td>:</td><td>${k.tgl_mulai ? tglP(k.tgl_mulai) + ' s.d. ' + tglP(k.tgl_selesai) : '-'}</td></tr>
+  <tr><td>Penanggung jawab</td><td>:</td><td>${esc(k.penanggung_jawab || '-')}</td></tr></table>
+  <h3>I. Pendahuluan</h3>
+  <h4>A. Latar Belakang</h4>${para(n.latar)}
+  <h4>B. Tujuan</h4>${daftar(n.tujuan)}
+  <h4>C. Dasar Pelaksanaan</h4><ol>
+  ${k.no_perjanjian ? `<li>Perjanjian Nomor ${esc(k.no_perjanjian)}${k.tgl_perjanjian ? ' tanggal ' + tglP(k.tgl_perjanjian) : ''}.</li>` : ''}
+  ${(d.rabVersi || []).map(x => `<li>RAB ${x.versi === 1 ? 'awal' : 'revisi ke-' + (x.versi - 1)} disetujui ${esc(x.oleh || '')} pada ${tglP(String(x.tanggal).slice(0, 10))} sebesar ${rp(x.total)}${x.versi > 1 && x.catatan ? ' (' + esc(String(x.catatan).split(':')[0].slice(0, 140)) + ')' : ''}.</li>`).join('')}</ol>
+  <h3>II. Pelaksanaan Kegiatan</h3>
+  <h4>A. Waktu dan Tempat</h4>${para(n.waktu_tempat)}
+  <h4>B. Peserta</h4>${para(n.peserta)}
+  <h4>C. Uraian Pelaksanaan</h4>${para(n.pelaksanaan)}
+  ${(pr.kegiatan || []).length ? `<table class="p"><thead><tr><th style="width:28px">No</th><th>Pekerjaan</th><th style="width:150px">Status</th><th>Keterangan</th></tr></thead><tbody>${pr.kegiatan.map((r, i) => tr([{ v: i + 1, st: C }, esc(r.pekerjaan), esc(r.status), esc(r.ket)])).join('')}</tbody></table>` : ''}
+  <h4>D. Hasil dan Capaian</h4>${para(n.hasil)}
+  <h3>III. Pertanggungjawaban Keuangan</h3>
+  <h4>A. Ringkasan</h4>
+  <table class="p"><tbody>
+  ${tr(['1', 'Nilai bantuan sesuai perjanjian', { v: rpn(k.nilai_bantuan), st: R }])}
+  ${tr(['2', 'Pagu RAB berlaku', { v: rpn(d.pagu), st: R }])}
+  ${tr(['3', 'Dana diterima', { v: rpn(d.diterima), st: R }])}
+  ${tr(['4', 'Realisasi belanja (bruto)', { v: rpn(d.realisasi), st: R }])}
+  ${tr(['5', 'Uang muka belum dipertanggungjawabkan', { v: rpn(d.uangMuka || 0), st: R }])}
+  ${tr(['6', 'Pengembalian sisa dana', { v: rpn(d.kembali), st: R }])}
+  ${tr([{ v: '<b>7</b>' }, { v: '<b>Sisa dana (3 − 4 − 5 − 6)</b>' }, { v: '<b>' + rpn(d.sisaDana) + '</b>', st: R }])}
+  ${tr(['8', 'Penyerapan terhadap dana diterima / terhadap pagu', { v: kp + ' / ' + pctID(d.realisasi, d.pagu), st: R }])}
+  </tbody></table>
+  <p style="text-align:justify">Sampai dengan ${tglP(tgl0)}, dana yang diterima sebesar ${rp(d.diterima)} (${esc(terbilang(d.diterima))}) telah direalisasikan sebesar ${rp(d.realisasi)} atau ${kp}${d.uangMuka ? ', ditambah uang muka yang masih dalam proses pertanggungjawaban sebesar ' + rp(d.uangMuka) : ''}, sehingga sisa dana tercatat ${rp(d.sisaDana)}.</p>
+  <h4>B. Penerimaan Dana</h4>
+  <table class="p"><thead><tr><th style="width:28px">No</th><th>Tanggal</th><th>No. bukti</th><th>Uraian</th><th>Jumlah (Rp)</th></tr></thead><tbody>
+  ${d.penerimaan.map((t, i) => tr([{ v: i + 1, st: C }, tglP(t.tanggal), esc(t.no_bukti), esc(t.uraian), { v: rpn(t.debit - t.kredit), st: R }])).join('') || tr([{ v: 'Belum ada penerimaan', s: 5, st: C }])}
+  </tbody><tfoot>${tr([{ v: 'Jumlah', s: 4 }, { v: rpn(d.diterima), st: R }])}</tfoot></table>
+  <h4>C. Realisasi Anggaran per Akun</h4>
+  <table class="p"><thead><tr><th style="width:28px">No</th><th>Akun</th><th>Pagu RAB (Rp)</th><th>Realisasi (Rp)</th><th>Sisa (Rp)</th><th>%</th></tr></thead><tbody>
+  ${d.rekap.map((x, i) => tr([{ v: i + 1, st: C }, esc(x.akun) + ' ' + esc(x.nama), { v: rpn(x.pagu), st: R }, { v: rpn(x.realisasi), st: R }, { v: rpn(x.sisa), st: R + (x.sisa < 0 ? ';color:#b42318' : '') }, { v: x.persen.toFixed(1).replace('.', ','), st: R }])).join('')}
+  </tbody><tfoot>${tr([{ v: 'Jumlah', s: 2 }, { v: rpn(d.pagu), st: R }, { v: rpn(d.realisasi), st: R }, { v: rpn(d.pagu - d.realisasi), st: R }, { v: d.pagu ? (d.realisasi / d.pagu * 100).toFixed(1).replace('.', ',') : '-', st: R }])}</tfoot></table>
+  <h4>D. Rincian Belanja per Akun</h4>
+  <table class="p" style="font-size:8.5pt"><thead><tr><th style="width:28px">No</th><th style="width:80px">Tanggal</th><th style="width:92px">No. bukti</th><th>Uraian / penerima</th><th style="width:96px">Jumlah (Rp)</th></tr></thead><tbody>
+  ${perAkun.map(g => `<tr style="background:#f2f5fa"><td></td><td colspan="3"><b>${esc(g.x.akun)} — ${esc(g.x.nama)}</b></td><td style="${R}"><b>${rpn(g.x.realisasi)}</b></td></tr>` + g.rows.map(t => tr([{ v: ++no, st: C }, tglP(t.tanggal), esc(t.no_bukti), esc(urai(t)) + (t.pihak ? ' — ' + esc(t.pihak) : ''), { v: rpn(t.kredit - t.debit), st: R }])).join('')).join('') || tr([{ v: 'Belum ada belanja', s: 5, st: C }])}
+  </tbody><tfoot>${tr([{ v: 'Jumlah realisasi', s: 4 }, { v: rpn(d.realisasi), st: R }])}</tfoot></table>
+  ${d.umBelumPJ.length ? `<h4>E. Uang Muka Belum Dipertanggungjawabkan</h4><table class="p"><thead><tr><th>SPP</th><th>Uraian</th><th>Tanggal bayar</th><th>Nilai (Rp)</th></tr></thead><tbody>${d.umBelumPJ.map(x => tr([esc(x.nomor), esc(String(x.uraian || '').split('\n')[0]), tglP(x.bayar_tgl), { v: rpn(x.bayar_bruto), st: R }])).join('')}</tbody></table>` : ''}
+  <h4>${d.umBelumPJ.length ? 'F' : 'E'}. Perpajakan</h4>
+  <p>Pajak yang dipungut Bendahara sebesar ${rp(d.pajakPungut)}, telah disetor ke kas negara sebesar ${rp(d.pajakSetor)}${d.pajakBelum > 0 ? ', dan sebesar ' + rp(d.pajakBelum) + ' belum disetor' : ''}.</p>
+  <h3>IV. Kendala dan Tindak Lanjut</h3>${daftar(n.kendala)}
+  <h3>V. Penutup</h3>${para(n.penutup)}
+  <h4>Lampiran</h4>${daftar(n.lampiran)}
+  <div class="ttd">${blkTtd('Mengetahui,<br>Ketua Umum', set.NAMA_KETUA_UMUM, '', emailPeran('KETUA'))}${blkTtd('Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(tgl0) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>
+  ${d.narasi ? '' : '<p class="small muted no-print">Narasi masih berupa draf bawaan. Gunakan "Sunting narasi" untuk melengkapi peserta, uraian pelaksanaan, dan capaian.</p>'}`;
+}
+function formLPK(d, done) {
+  const c = Object.assign(lpkBawaan(d), d.narasi || {});
+  const ta = (name, label, rows, hint) => field(label + (hint ? ` <span class="muted small">${hint}</span>` : ''), `<textarea class="in" name="${name}" rows="${rows}">${esc(c[name] || '')}</textarea>`);
+  modal('Narasi Laporan Kegiatan & Pertanggungjawaban', `
+    <div class="hint" style="margin-bottom:8px">Angka penerimaan, realisasi, pajak, uang muka, dan sisa dana dihitung otomatis dari transaksi. Isian di sini hanya narasi; paragraf dipisahkan baris kosong, daftar satu butir per baris.</div>
+    <div class="grid g2">${field('Nomor laporan (opsional)', `<input class="in" name="nomor" value="${esc(c.nomor || '')}">`)}${field('Tanggal laporan (kosong = hari ini)', `<input class="in" type="date" name="tanggal" value="${esc(c.tanggal || '')}">`)}</div>
+    ${ta('latar', 'Latar belakang', 4)}
+    ${ta('tujuan', 'Tujuan', 3, 'satu butir per baris')}
+    ${ta('waktu_tempat', 'Waktu dan tempat', 2)}
+    ${ta('peserta', 'Peserta', 3, 'mis. jumlah atlet, pelatih, ofisial, ITO')}
+    ${ta('pelaksanaan', 'Uraian pelaksanaan', 6)}
+    ${ta('hasil', 'Hasil dan capaian', 4, 'mis. perolehan medali, peringkat')}
+    ${ta('kendala', 'Kendala dan tindak lanjut', 4, 'satu butir per baris')}
+    ${ta('penutup', 'Penutup', 3)}
+    ${ta('lampiran', 'Lampiran', 4, 'satu butir per baris')}`,
+    [{ label: 'Batal' }, { label: 'Kembalikan ke draf bawaan', fn: async () => { await call('simpanNarasiLPK', { kegiatan: d.kegiatan.kode, narasi: {} }); toast('Narasi dikembalikan ke draf bawaan.'); done(); } },
+     { label: 'Simpan', cls: 'pri', fn: async b => { await call('simpanNarasiLPK', { kegiatan: d.kegiatan.kode, narasi: formData(b) }); toast('Narasi laporan tersimpan.'); done(); } }], true);
 }
 function formKemajuan(d, done) {
   const c = JSON.parse(JSON.stringify(d.catatan || kemajuanBawaan(d)));
