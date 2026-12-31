@@ -2398,10 +2398,14 @@ function formPengeluaran() {
     ${field('Uraian', '<input class="in" name="uraian">', 'full')}
     ${field('Dibayarkan kepada', '<input class="in" name="pihak">')}
     ${field('Jumlah (Rp)', '<input class="in" type="number" name="jumlah" min="1">')}
+    <div class="full grid g2" id="ntpnWrap">${field('NTPN — <b>wajib</b> untuk pengembalian sisa dana', '<input class="in" name="ntpn" maxlength="20" placeholder="16 karakter sesuai BPN" style="text-transform:uppercase">')}${field('Kode billing (opsional)', '<input class="in" name="billing" maxlength="20">')}</div>
     ${penampungField()}
-    ${field('Bukti — <b>wajib</b> (nota/kuitansi/bukti transfer)', uploadBox('bukti', '', 'PENGELUARAN'), 'full')}
+    ${field('Bukti — <b>wajib</b> (nota/kuitansi/bukti transfer; untuk pengembalian: bukti penerimaan negara)', uploadBox('bukti', '', 'PENGELUARAN'), 'full')}
   </div>`, [{ label: 'Batal' }, { label: 'Simpan', cls: 'pri', fn: async b => { const no = await call('simpanPengeluaran', formData(b)); toast('Tercatat: ' + no); render(); } }]);
   const kg = $('[name=kegiatan]', b); const pn = wirePenampung(b, () => kg.value, $('[name=rekening]', b)); kg.addEventListener('change', pn);
+  const ak = $('[name=akun]', b), nt = $('#ntpnWrap', b);
+  const sinkron = () => { const kb = ak.value === S.boot.akunSistem.PENGEMBALIAN; nt.classList.toggle('hidden', !kb); if (kb && !$('[name=pihak]', b).value) $('[name=pihak]', b).value = 'Kas Negara'; };
+  ak.addEventListener('change', sinkron); sinkron();
 }
 function formMutasi() {
   const reks = S.boot.rekening.filter(r => r.aktif !== 'TIDAK').map(r => ({ v: r.kode, l: r.nama }));
@@ -3795,10 +3799,29 @@ function docLPK(d) {
   ${d.umBelumPJ.length ? `<h4>E. Uang Muka Belum Dipertanggungjawabkan</h4><table class="p"><thead><tr><th>SPP</th><th>Uraian</th><th>Tanggal bayar</th><th>Nilai (Rp)</th></tr></thead><tbody>${d.umBelumPJ.map(x => tr([esc(x.nomor), esc(String(x.uraian || '').split('\n')[0]), tglP(x.bayar_tgl), { v: rpn(x.bayar_bruto), st: R }])).join('')}</tbody></table>` : ''}
   <h4>${d.umBelumPJ.length ? 'F' : 'E'}. Perpajakan</h4>
   <p>Pajak yang dipungut Bendahara sebesar ${rp(d.pajakPungut)}, telah disetor ke kas negara sebesar ${rp(d.pajakSetor)}${d.pajakBelum > 0 ? ', dan sebesar ' + rp(d.pajakBelum) + ' belum disetor' : ''}.</p>
+  <h4>${d.umBelumPJ.length ? 'G' : 'F'}. Sisa Dana dan Pengembalian Sisa Dana</h4>
+  ${(() => {
+    const kb = d.pengembalian || [], sebelum = d.sisaDana + d.kembali;
+    const tabel = `<table class="p"><tbody>
+      ${tr(['1', 'Dana diterima', { v: rpn(d.diterima), st: R }])}
+      ${tr(['2', 'Realisasi belanja', { v: rpn(d.realisasi), st: R }])}
+      ${d.uangMuka ? tr(['3', 'Uang muka belum dipertanggungjawabkan', { v: rpn(d.uangMuka), st: R }]) : ''}
+      ${tr([{ v: '<b>' + (d.uangMuka ? 4 : 3) + '</b>' }, { v: '<b>Sisa dana sebelum pengembalian</b>' }, { v: '<b>' + rpn(sebelum) + '</b>', st: R }])}
+      ${tr([String(d.uangMuka ? 5 : 4), 'Pengembalian sisa dana ke kas negara/pemberi bantuan', { v: rpn(d.kembali), st: R }])}
+      ${tr([{ v: '<b>' + (d.uangMuka ? 6 : 5) + '</b>' }, { v: '<b>Sisa dana setelah pengembalian</b>' }, { v: '<b>' + rpn(d.sisaDana) + '</b>', st: R }])}
+    </tbody></table>`;
+    const rinci = kb.length ? `<p>Rincian penyetoran sisa dana:</p><table class="p"><thead><tr><th style="width:28px">No</th><th style="width:110px">Tanggal setor</th><th style="width:100px">No. bukti</th><th style="width:150px">NTPN</th><th>Keterangan</th><th style="width:110px">Jumlah (Rp)</th></tr></thead>
+      <tbody>${kb.map((x, i) => tr([{ v: i + 1, st: C }, tglP(x.tanggal), esc(x.no_bukti), '<span class="mono">' + esc(x.ntpn || '-') + '</span>', esc(String(x.uraian || '').replace(/\s*—\s*NTPN.*$/i, '')) + (x.billing ? '<br><small>Kode billing ' + esc(x.billing) + '</small>' : '') + (x.bukti ? ' <a class="no-print small" href="' + esc(x.bukti) + '" target="_blank">bukti</a>' : ''), { v: rpn(x.jumlah), st: R }])).join('')}</tbody>
+      <tfoot>${tr([{ v: 'Jumlah pengembalian', s: 5 }, { v: rpn(d.kembali), st: R }])}</tfoot></table>` : '';
+    const narasi = kb.length
+      ? `<p style="text-align:justify">Sisa dana sebesar ${rp(d.kembali)} (${esc(terbilang(d.kembali))}) telah disetorkan ke kas negara ${kb.length === 1 ? 'pada tanggal ' + tglP(kb[0].tanggal) + (kb[0].ntpn ? ' dengan NTPN ' + esc(kb[0].ntpn) : '') : 'dalam ' + kb.length + ' kali penyetoran sebagaimana rincian di bawah'}.${d.sisaDana > 0 ? ' Masih terdapat sisa dana sebesar ' + rp(d.sisaDana) + ' yang belum disetorkan.' : d.sisaDana < 0 ? ' Terdapat selisih kurang sebesar ' + rp(-d.sisaDana) + ' yang perlu ditelusuri.' : ' Dengan demikian, tidak terdapat lagi sisa dana pada kegiatan ini.'}</p>`
+      : `<p style="text-align:justify">Sampai dengan tanggal laporan, sisa dana sebesar ${rp(d.sisaDana)} belum disetorkan ke kas negara/pemberi bantuan${d.pajakBelum > 0 ? ' (di luar titipan pajak yang belum disetor sebesar ' + rp(d.pajakBelum) + ')' : ''}.</p>`;
+    return tabel + narasi + rinci;
+  })()}
   <h3>IV. Kendala dan Tindak Lanjut</h3>${daftar(n.kendala)}
   <h3>V. Penutup</h3>${para(n.penutup)}
   <h4>Lampiran</h4>${daftar(n.lampiran)}
-  <div class="ttd">${blkTtd('Mengetahui,<br>Ketua Umum', set.NAMA_KETUA_UMUM, '', emailPeran('KETUA'))}${blkTtd('Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(tgl0) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>
+  <div class="ttd">${blkTtd('Mengetahui,<br>Ketua Umum', set.NAMA_KETUA_UMUM, '', emailPeran('KETUA'))}${blkTtd('&nbsp;<br>Sekretaris Jenderal', set.NAMA_SEKJEN, '', emailPeran('SEKJEN'))}${blkTtd(esc(set.KOTA || 'Jakarta') + ', ' + tglP(tgl0) + '<br>Bendahara', set.NAMA_BENDAHARA, '', emailPeran('BENDAHARA'))}</div>
   ${d.narasi ? '' : '<p class="small muted no-print">Narasi masih berupa draf bawaan. Gunakan "Sunting narasi" untuk melengkapi peserta, uraian pelaksanaan, dan capaian.</p>'}`;
 }
 function formLPK(d, done) {
